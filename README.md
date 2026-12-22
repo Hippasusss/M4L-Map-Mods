@@ -82,16 +82,15 @@ user Unmap/X path (`obj-14`, driven solely by `p Mapping`'s clear inlet) sends
 The X Unmap button is a momentary (button-mode) `live.text` unmap icon
 (`multimap-unmap.svg`, matching Envelope Follower's native unmap control) that starts hidden
 and is shown only while a mapping exists. `p changeButtonStates` mirrors the
-mapped state onto it: mapped sends `hidden 0` / `ignoreclick 0` / `active 1`
-plus the silent `set 1`; unassigned sends `hidden 1` / `ignoreclick 1` /
-`active 0`, so after one click X disappears and cannot be clicked again until
-another mapping is made. Its click (a bang in button mode) goes through a `0`
-message box into `p Mapping`'s clear inlet, which clears the hub record and
-`live.remote~`. Sending raw `0`/`1` into a toggle `live.text` would make it
-emit the value again, so a transient observer `id 0` (which resets the display
-to `Map`) or any UI refresh could look like an explicit Unmap; keeping X in
-button mode and only sending it silent `set`/visibility messages prevents
-programmatic clears.
+mapped state onto it: mapped sends `hidden 0` / `ignoreclick 0` / `active 1`;
+unassigned sends `hidden 1` / `ignoreclick 1` / `active 0`, so after one click
+X disappears and cannot be clicked again until another mapping is made. Its
+icon uses Envelope Follower's yellow border and yellow X with a transparent
+interior. Its click (a bang in button mode) goes through a `0` message box
+into `p Mapping`'s clear inlet, which clears the hub record and `live.remote~`.
+Keeping X in button mode and only sending it visibility/active messages
+prevents UI refreshes or a transient observer `id 0` from programmatically
+clearing the mapping.
 
 Caveat: relocating stored paths/labels still depends on Live emitting a change
 notification for the `tracks` / `return_tracks` child list or selected track

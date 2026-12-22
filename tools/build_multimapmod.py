@@ -704,12 +704,16 @@ def recolour_mapbutton(mp):
     assert x_btn.get("remapsvgcolors") == 1, x_btn.get("remapsvgcolors")
     assert x_btn.get("usesvgviewbox") == 1, x_btn.get("usesvgviewbox")
     assert x_btn.get("presentation_rect") == [84.0, 1.0, 15.0, 15.0], x_btn.get("presentation_rect")
-    for color_key in (
-        "activebgcolor", "activebgoncolor", "activetextcolor",
-        "activetextoncolor", "bgcolor", "bgoncolor", "bordercolor",
-        "focusbordercolor", "textcolor", "textoffcolor",
+    for bg_key in (
+        "bgcolor", "bgoncolor", "activebgcolor", "activebgoncolor",
+        "lcdbgcolor", "inactivelcdcolor",
     ):
-        assert color_key not in x_btn, (color_key, x_btn.get(color_key))
+        assert_color(x_btn[bg_key], CLEAR)
+    for fg_key in (
+        "lcdcolor", "textcolor", "activetextcolor", "activetextoncolor",
+        "bordercolor", "focusbordercolor",
+    ):
+        assert_color(x_btn[fg_key], YELLOW)
 
     # Map button: unmapped "Map" label is yellow on the dark/transparent
     # button; when mapped the runtime switches to a yellow button with black
@@ -1072,6 +1076,11 @@ def apply_theme_dynamic_mapbutton(mp):
         'activebgoncolor "LCD Text / Icon"; '
         'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
         "obj-19", 74,
+    )
+    add_msg(
+        'lcdcolor "LCD Text / Icon"; textcolor "LCD Text / Icon"; activetextcolor "LCD Text / Icon"; '
+        'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
+        "obj-15", 108,
     )
     for bid, y in (("obj-20", 142), ("obj-26", 176)):
         add_msg(
@@ -1600,16 +1609,20 @@ def main() -> int:
     x_button["pictures"] = ["multimap-unmap.svg", "multimap-unmap.svg"]
     x_button["remapsvgcolors"] = 1
     x_button["usesvgviewbox"] = 1
-    for color_key in (
-        "activebgcolor", "activebgoncolor", "activetextcolor",
-        "activetextoncolor", "bgcolor", "bgoncolor", "bordercolor",
-        "focusbordercolor", "textcolor", "textoffcolor",
+    # EF-style colours: transparent interior, yellow border and yellow X icon.
+    # Keep static fallbacks; dynamic theme names are applied by loadbang below.
+    for bg_key in (
+        "bgcolor", "bgoncolor", "activebgcolor", "activebgoncolor",
+        "lcdbgcolor", "inactivelcdcolor",
     ):
-        x_button.pop(color_key, None)
-    # The unmap icon must not receive custom colour messages; it uses native
-    # live.text defaults/remap just like Envelope Follower. Drop the old
-    # p changeButtonStates -> X colour outlet wire (outlet 2) while keeping
-    # outlet 1 (active/ignoreclick/hidden/set 1).
+        x_button[bg_key] = list(CLEAR)
+    for fg_key in (
+        "lcdcolor", "textcolor", "activetextcolor", "activetextoncolor",
+        "bordercolor", "focusbordercolor",
+    ):
+        x_button[fg_key] = list(YELLOW)
+    # Drop the old p changeButtonStates -> X colour outlet wire (outlet 2)
+    # while keeping outlet 1 (active/ignoreclick/hidden).
     x_color_src = cord_set(mp["lines"])
     assert (("obj-9", 2), ("obj-15", 0)) in x_color_src
     mp["lines"] = [
@@ -1657,10 +1670,6 @@ def main() -> int:
     ]
     assert len(cbs_candidates) == 1, len(cbs_candidates)
     cbs = cbs_candidates[0]["patcher"]
-    x_sel_id = bp_alloc.take(); ids_allocated.append(x_sel_id)
-    x_set_id = bp_alloc.take(); ids_allocated.append(x_set_id)
-    x_sel_box = newobj(x_sel_id, "sel 1", [44.0, 244.0, 33.0, 20.0], 2, 2, ["bang", ""])
-    x_set_box = newmsg(x_set_id, "set 1", [36.0, 286.0, 42.0, 20.0])
     cbs_old = cord_set(cbs["lines"])
     assert (("obj-18", 0), ("obj-37", 0)) in cbs_old
     cbs["lines"] = [
@@ -1670,22 +1679,8 @@ def main() -> int:
             and ln["patchline"]["destination"] == ["obj-37", 0]
         )
     ]
-    cbs["boxes"].extend([x_sel_box, x_set_box])
-    cbs["lines"].extend(
-        [
-            line("obj-18", 0, x_sel_id, 0),
-            line(x_sel_id, 0, x_set_id, 0),
-            line(x_set_id, 0, "obj-37", 0),
-        ]
-    )
     cbs_cords = cord_set(cbs["lines"])
-    assert (("obj-18", 0), (x_sel_id, 0)) in cbs_cords
-    assert ((x_sel_id, 0), (x_set_id, 0)) in cbs_cords
-    assert ((x_set_id, 0), ("obj-37", 0)) in cbs_cords
     assert (("obj-18", 0), ("obj-37", 0)) not in cbs_cords
-    assert (("obj-17", 0), (x_sel_id, 0)) not in cbs_cords
-    assert x_set_box["box"]["maxclass"] == "message"
-    assert x_set_box["box"]["text"] == "set 1"
 
     def find_cbs_msg(txt):
         matches = [
@@ -1821,7 +1816,7 @@ def main() -> int:
     assert f'"{S_HUB}"' in re_root_text or S_HUB in re_root_text
     assert S_HUB in re_mb_text and S_REPLY in re_mb_text and S_REFRESH in re_mb_text
     assert S_TRACKS in re_root_text and S_TRACKS in re_mb_text
-    assert '"text": "set 1"' in re_mb_text
+    assert '"text": "set 1"' not in re_mb_text
     re_root_boxes = {h["box"]["id"]: h["box"] for h in re_root["patcher"]["boxes"]}
     assert re_root_boxes[lp_tracks_id]["text"] == "live.path live_set"
     assert re_root_boxes[d_path_id]["text"] == "deferlow"
@@ -1953,12 +1948,16 @@ def main() -> int:
     assert re_x.get("remapsvgcolors") == 1, re_x.get("remapsvgcolors")
     assert re_x.get("usesvgviewbox") == 1, re_x.get("usesvgviewbox")
     assert re_x.get("presentation_rect") == [84.0, 1.0, 15.0, 15.0], re_x.get("presentation_rect")
-    for color_key in (
-        "activebgcolor", "activebgoncolor", "activetextcolor",
-        "activetextoncolor", "bgcolor", "bgoncolor", "bordercolor",
-        "focusbordercolor", "textcolor", "textoffcolor",
+    for bg_key in (
+        "bgcolor", "bgoncolor", "activebgcolor", "activebgoncolor",
+        "lcdbgcolor", "inactivelcdcolor",
     ):
-        assert color_key not in re_x, (color_key, re_x.get(color_key))
+        assert_color(re_x[bg_key], CLEAR)
+    for fg_key in (
+        "lcdcolor", "textcolor", "activetextcolor", "activetextoncolor",
+        "bordercolor", "focusbordercolor",
+    ):
+        assert_color(re_x[fg_key], YELLOW)
     assert (("obj-9", 2), ("obj-15", 0)) not in cord_set(rmp["lines"])
 
     # Map button: unmapped "Map" label is yellow on dark/transparent; mapped
@@ -2063,7 +2062,7 @@ def main() -> int:
         "focusbordercolor", "panelcolor", "textoncolor", "tricolor",
         "tricolor2", "tribordercolor", "activetricolor", "activetricolor2",
         "activeslidercolor", "activedialcolor", "activeneedlecolor",
-        "needlecolor",
+        "needlecolor", "lcdcolor", "lcdbgcolor", "inactivelcdcolor",
     }
 
     def msgs_targeting(patcher, target_ids):
@@ -2161,7 +2160,13 @@ def main() -> int:
     pm_state_msgs = all_message_texts(pm_state)
     assert pm_state_msgs.count(f"activebgcolor {DYN_YELLOW}") == 1, "only mapped p Mapping branch may set yellow activebgcolor"
     assert pm_state_msgs.count(f"activebgcolor {DYN_DARK}") == 1, "only unassigned p Mapping branch may set dark activebgcolor"
-    assert colour_attrs_targeting(rmp, ["obj-15"]) == {}
+    assert colour_attrs_targeting(rmp, ["obj-15"]) == {
+        "lcdcolor": DYN_YELLOW,
+        "textcolor": DYN_YELLOW,
+        "activetextcolor": DYN_YELLOW,
+        "bordercolor": DYN_YELLOW,
+        "focusbordercolor": DYN_YELLOW,
+    }
     for bid in ("obj-20", "obj-26"):
         assert colour_attrs_targeting(rmp, [bid]) == {
             "bgcolor": DYN_DARK,
