@@ -9,9 +9,12 @@ Changes vs the current working device:
   * every MapButton receives its slot index (1..8) through a new 4th inlet
   * legacy live.observer storage is kept for migration/backwards compatibility
   * previous refresh mechanism uses device-local ---mmmod_refresh names
-  * colour scheme: Ableton muted grey background (#48494C, Envelope Follower),
-    black dark panels/canvases, yellow Map buttons (Live 12 Envelope Follower /
-    LFO mapping accent #FFB532) with black text, and the native cyan EF/LFO
+  * user positioning/layout edits preserved: Input dial height 48, enlarged
+    grey/black panel presentation rects, hidden cover bpatcher
+  * colour scheme: main background rgb(54, 54, 54) (#363636), black dark
+    panels/canvases, yellow Map buttons (Live 12 Envelope Follower / LFO
+    mapping accent #FFB532) with yellow "Map" label text when unmapped and
+    black label text on yellow when mapped, and the native cyan EF/LFO
     control accent for the input dial and curve numboxes (styling only; no
     boxes, cords, labels or JS behaviour are added, removed or rewired)
 """
@@ -57,8 +60,10 @@ MAP_INSTANCES = [
 # =============================================================================
 # Native palette (sampled from factory Envelope Follower / LFO / mapping UI)
 # =============================================================================
-# Main device background: exact Envelope Follower root patcher bgcolor (#48494C).
-ROOT_BG = [0.282745, 0.287843, 0.298039, 1.0]
+# Legacy muted grey in the base snapshot (#48494C, Envelope Follower).
+BASE_BG = [0.282745, 0.287843, 0.298039, 1.0]
+# Main device background: rgb(54, 54, 54) (#363636), per user request.
+ROOT_BG = [0.211765, 0.211765, 0.211765, 1.0]
 # Darker panels / patch canvases: black, per explicit user request.
 BLACK = [0.0, 0.0, 0.0, 1.0]
 BLACK_20 = [0.0, 0.0, 0.0, 0.2]  # live.dial panelcolor
@@ -89,6 +94,23 @@ MSG_YELLOW_05 = "1. 0.709804 0.196078 0.5"
 MSG_YELLOW_0 = "1. 0.709804 0.196078 0."
 MSG_BLACK = "0. 0. 0. 1."
 MSG_CLEAR = "0. 0. 0. 0."
+MSG_ROOT_BG = "0.211765 0.211765 0.211765 1"
+
+# User layout edits (from the user's saved Presets copy of the Recolour device).
+USER_DIAL_PATCHING_RECT = [38.155518, 395.531006, 44.0, 48.0]
+USER_DIAL_PRESENTATION_RECT = [12.730865, 61.759369, 44.0, 48.0]
+USER_GREY_PANEL_PRESENTATION_RECT = [
+    -47.32824754714966,
+    -21.37404727935791,
+    383.96949219703674,
+    201.3740472793579,
+]
+USER_BLACK_PANEL_PRESENTATION_RECT = [
+    70.99237132072449,
+    4.033517696624756,
+    245.6947316792755,
+    158.5619133927765,
+]
 
 
 def sha256(b: bytes) -> str:
@@ -362,15 +384,40 @@ def blacken_nested_patchers(patcher):
             box["patcher"]["bgcolor"] = list(BLACK)
 
 
+def apply_user_layout(rp):
+    """Preserve the user's positioning/layout edits from their saved copy."""
+    dial = top_box(rp, "obj-4")
+    assert dial["maxclass"] == "live.dial" and dial.get("varname") == "Input"
+    assert dial["patching_rect"] == [38.155518, 395.531006, 44.0, 47.0], dial["patching_rect"]
+    assert dial["presentation_rect"] == [12.730865, 61.759369, 44.0, 47.0], dial["presentation_rect"]
+    dial["patching_rect"] = list(USER_DIAL_PATCHING_RECT)
+    dial["presentation_rect"] = list(USER_DIAL_PRESENTATION_RECT)
+
+    panel = top_box(rp, "obj-6")
+    assert panel["maxclass"] == "panel"
+    assert panel["presentation_rect"] == [4.0, 4.259369, 61.461731, 162.0], panel["presentation_rect"]
+    panel["presentation_rect"] = list(USER_GREY_PANEL_PRESENTATION_RECT)
+
+    panel = top_box(rp, "obj-7")
+    assert panel["maxclass"] == "panel"
+    assert panel["presentation_rect"] == [69.0, 4.0, 114.0, 163.0], panel["presentation_rect"]
+    panel["presentation_rect"] = list(USER_BLACK_PANEL_PRESENTATION_RECT)
+
+    cover = top_box(rp, "obj-80")
+    assert cover["maxclass"] == "bpatcher" and cover.get("varname") == "cover"
+    assert "hidden" not in cover, cover.get("hidden")
+    cover["hidden"] = 1
+
+
 def recolour_root(rp):
-    """Apply the muted-grey / black / yellow (EF/LFO) palette to the root patcher."""
+    """Apply the rgb(54,54,54) / black / yellow (EF/LFO) palette to the root patcher."""
     stats_before = patcher_stats(rp)
 
-    assert_color(rp.get("bgcolor"), ROOT_BG)
+    assert_color(rp.get("bgcolor"), BASE_BG)
     rp["bgcolor"] = list(ROOT_BG)
 
-    # Panels: the main input panel matches the muted-grey device background
-    # (#48494C), while the deeper mapping-rows panel is black per user request.
+    # Panels: the main input panel matches the grey device background
+    # (rgb(54,54,54)), while the deeper mapping-rows panel is black per user request.
     panel = top_box(rp, "obj-7")
     assert panel["maxclass"] == "panel"
     set_color(panel, "bgcolor", BLACK, old=[0.094118, 0.117647, 0.137255, 1.0])
@@ -402,7 +449,7 @@ def recolour_root(rp):
     set_color(p, "bgcolor", BLACK, old=[0.094118, 0.117647, 0.137255, 1.0])
     set_color(p, "bordercolor", CLEAR, old=[0.0, 0.019608, 0.078431, 0.0])
     p = top_box(cover_p, "obj-63")
-    set_color(p, "bgcolor", ROOT_BG, old=ROOT_BG)
+    set_color(p, "bgcolor", ROOT_BG, old=BASE_BG)
     set_color(p, "bordercolor", CLEAR, old=[0.0, 0.019608, 0.078431, 0.0])
 
     # Bypass row labels: transparent chips, white text, yellow active accent.
@@ -559,10 +606,13 @@ def recolour_root(rp):
     )
 
     # Fallback background tint used by the "colorize background" cover logic.
+    # Together with live.colors' surface_bg through vexpr (*0.35 + *0.65), a
+    # fallback of rgb(54,54,54) keeps the effective device background at
+    # rgb(54,54,54) in Live instead of darkening it toward black.
     set_msg(
         top_box(rp, "obj-9"),
         "0.137255 0.145098 0.160784 1",
-        "0 0 0 1",
+        MSG_ROOT_BG,
     )
 
     # Patching-view comments: assert legacy colours then set all to white 0.6.
@@ -613,21 +663,24 @@ def recolour_mapbutton(mp):
     )
     set_color(x_btn, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
 
-    # Map button: yellow in every state (EF/LFO Map accent), black label text.
+    # Map button: unmapped "Map" label is yellow on the dark/transparent
+    # button; when mapped the runtime switches to a yellow button with black
+    # label text. The on-state keeps black text readable on the yellow pulse.
     map_btn = top_box(mp, "obj-19")
     assert map_btn["maxclass"] == "live.text" and map_btn.get("text") == "Map"
-    set_color(map_btn, "activebgcolor", YELLOW, old=[0.28, 0.84, 1.0, 0.0])
+    set_color(map_btn, "activebgcolor", CLEAR, old=[0.28, 0.84, 1.0, 0.0])
     set_color(map_btn, "activebgoncolor", YELLOW, old=[0.28, 0.84, 1.0, 1.0])
     set_color(
-        map_btn, "activetextcolor", DARK_TEXT, old=[1.0, 1.0, 1.0, 0.5]
+        map_btn, "activetextcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5]
     )
-    set_color(map_btn, "bgcolor", YELLOW, old=[0.27, 0.29, 0.31, 1.0])
-    set_color(map_btn, "bgoncolor", YELLOW, old=[0.27, 0.29, 0.31, 1.0])
+    set_color(map_btn, "bgcolor", CLEAR, old=[0.27, 0.29, 0.31, 1.0])
+    set_color(map_btn, "bgoncolor", CLEAR, old=[0.27, 0.29, 0.31, 1.0])
     set_color(map_btn, "bordercolor", YELLOW, old=[0.27, 0.29, 0.31, 1.0])
     set_color(
         map_btn, "focusbordercolor", WHITE_60, old=[1.0, 1.0, 1.0, 0.2]
     )
-    set_color(map_btn, "textcolor", DARK_TEXT, old=[1.0, 1.0, 1.0, 0.5])
+    set_color(map_btn, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
+    map_btn["activetextoncolor"] = list(DARK_TEXT)
 
     # Min/Max live.numboxes: yellow mapping accent, readable on black.
     for bid in ("obj-20", "obj-26"):
@@ -673,12 +726,12 @@ def recolour_mapbutton(mp):
 
     recolour_lines(mp)
 
-    # p mapped: mapped label text and idle "Map" text are both black on yellow.
+    # p mapped: idle "Map" label is yellow; mapped label is black on yellow.
     mapped = find_box_by_text(mp, "p mapped")["patcher"]
     set_msg(
         top_box(mapped, "obj-4"),
         "activetextcolor 0.28 0.84 1. 1.",
-        f"activetextcolor {MSG_BLACK}",
+        f"activetextcolor {MSG_YELLOW_1}",
     )
     set_msg(
         top_box(mapped, "obj-3"),
@@ -687,6 +740,7 @@ def recolour_mapbutton(mp):
     )
 
     # p inactive: outlet obj-2 (x=154) -> Map button; outlet obj-30 (x=50) -> X.
+    # Map button keeps its yellow text on a transparent/dark body when inactive.
     inactive = find_box_by_text(mp, "p inactive")["patcher"]
     set_msg(
         top_box(inactive, "obj-4"),
@@ -706,12 +760,12 @@ def recolour_mapbutton(mp):
     set_msg(
         top_box(inactive, "obj-23"),
         "bgoncolor 0.27 0.29 0.31 1.",
-        f"bgoncolor {MSG_YELLOW_1}",
+        f"bgoncolor {MSG_CLEAR}",
     )
     set_msg(
         top_box(inactive, "obj-24"),
         "bgcolor 0.27 0.29 0.31 1.",
-        f"bgcolor {MSG_YELLOW_1}",
+        f"bgcolor {MSG_CLEAR}",
     )
     set_msg(
         top_box(inactive, "obj-25"),
@@ -758,7 +812,7 @@ def recolour_mapbutton(mp):
     set_msg(
         top_box(states, "obj-20"),
         "activetextcolor 1. 1. 1. 0.5",
-        f"activetextcolor {MSG_BLACK}",
+        f"activetextcolor {MSG_YELLOW_1}",
     )
     set_msg(
         top_box(states, "obj-15"),
@@ -796,7 +850,7 @@ def recolour_mapbutton(mp):
     set_msg(
         top_box(mapping, "obj-42"),
         "activetextcolor 1. 1. 1. 0.5",
-        f"activetextcolor {MSG_BLACK}",
+        f"activetextcolor {MSG_YELLOW_1}",
     )
 
     # Range~ patching-view gradient message: yellow -> black.
@@ -962,6 +1016,9 @@ def main() -> int:
         lm = newobj(lm_id, f"loadmess setindex {n}", [940.0, 520.0 + n * 26.0, 120.0, 20.0])
         rp["boxes"].append(lm)
         rp["lines"].append(line(lm_id, 0, bid, 3))
+
+    # preserve the user's layout edits from their saved Presets copy
+    apply_user_layout(rp)
 
     # sanity on root expected wires
     root_cords = cord_set(rp["lines"])
@@ -1274,7 +1331,15 @@ def main() -> int:
     assert_color(re_root_grad["bgfillcolor_color"], BLACK)
     assert_color(re_root_grad["bgfillcolor_color1"], YELLOW_GRADIENT)
     assert_color(re_root_grad["bgfillcolor_color2"], BLACK)
-    assert top_box(rrp, "obj-9")["text"] == "0 0 0 1"
+    assert top_box(rrp, "obj-9")["text"] == MSG_ROOT_BG
+
+    # User positioning/layout edits survived serialization.
+    re_dial = top_box(rrp, "obj-4")
+    assert re_dial["patching_rect"] == USER_DIAL_PATCHING_RECT, re_dial["patching_rect"]
+    assert re_dial["presentation_rect"] == USER_DIAL_PRESENTATION_RECT, re_dial["presentation_rect"]
+    assert top_box(rrp, "obj-6")["presentation_rect"] == USER_GREY_PANEL_PRESENTATION_RECT
+    assert top_box(rrp, "obj-7")["presentation_rect"] == USER_BLACK_PANEL_PRESENTATION_RECT
+    assert top_box(rrp, "obj-80").get("hidden") == 1
 
     # MapButton X (unmap): yellow outline/glyph on transparent, black on yellow.
     re_x = top_box(rmp, "obj-15")
@@ -1291,17 +1356,19 @@ def main() -> int:
     ):
         assert_color(re_x[key], value)
 
-    # Map button: yellow in every state, black text.
+    # Map button: unmapped "Map" label is yellow on dark/transparent; mapped
+    # state is yellow button with black label (set by runtime messages).
     re_map = top_box(rmp, "obj-19")
     for key, value in (
-        ("activebgcolor", YELLOW),
+        ("activebgcolor", CLEAR),
         ("activebgoncolor", YELLOW),
-        ("bgcolor", YELLOW),
-        ("bgoncolor", YELLOW),
+        ("bgcolor", CLEAR),
+        ("bgoncolor", CLEAR),
         ("bordercolor", YELLOW),
         ("focusbordercolor", WHITE_60),
-        ("textcolor", DARK_TEXT),
-        ("activetextcolor", DARK_TEXT),
+        ("textcolor", YELLOW),
+        ("activetextcolor", YELLOW),
+        ("activetextoncolor", DARK_TEXT),
     ):
         assert_color(re_map[key], value)
 
@@ -1345,12 +1412,15 @@ def main() -> int:
     # Runtime colour messages overwrite static colours, so assert they all use
     # the new yellow/black/clear values (no legacy slate/cyan/white states).
     expected_msgs = {
-        "p mapped": {"activetextcolor 0. 0. 0. 1."},
+        "p mapped": {
+            "activetextcolor 1. 0.709804 0.196078 1.",
+            "activetextcolor 0. 0. 0. 1.",
+        },
         "p inactive": {
             "bgoncolor 1. 0.709804 0.196078 1.",
+            "bgoncolor 0. 0. 0. 0.",
             "bgcolor 0. 0. 0. 0.",
             "textcolor 1. 0.709804 0.196078 1.",
-            "bgcolor 1. 0.709804 0.196078 1.",
             "bordercolor 1. 0.709804 0.196078 1.",
         },
         "p color": {
@@ -1361,7 +1431,7 @@ def main() -> int:
             "textcolor 1. 0.709804 0.196078 1.",
             "bgcolor 0. 0. 0. 0.",
             "bgoncolor 1. 0.709804 0.196078 1.",
-            "activetextcolor 0. 0. 0. 1.",
+            "activetextcolor 1. 0.709804 0.196078 1.",
             "activebgoncolor 1. 0.709804 0.196078 1.",
         },
         "p Mapping": {
@@ -1369,6 +1439,7 @@ def main() -> int:
             "activebgcolor 1. 0.709804 0.196078 1.",
             "bordercolor 1. 0.709804 0.196078 1.",
             "activetextcolor 0. 0. 0. 1.",
+            "activetextcolor 1. 0.709804 0.196078 1.",
         },
     }
     for mr, expected in expected_msgs.items():
@@ -1408,6 +1479,7 @@ def main() -> int:
         [0.137255, 0.145098, 0.160784, 0.4],
         [0.0, 0.019608, 0.078431, 0.0],
         [0.290196, 0.309804, 0.301961, 1.0],
+        [0.282745, 0.287843, 0.298039, 1.0],
         [0.784314, 0.145098, 0.023529, 1.0],
         [0.784314, 0.145098, 0.023529, 0.9],
         [0.32549, 0.345098, 0.372549, 0.9],
@@ -1459,6 +1531,9 @@ def main() -> int:
         "0.32549",
         "0.572549",
         "0.65098",
+        "0.282745",
+        "0.287843",
+        "0.298039",
     ):
         assert old_fragment not in re_mb_text, ("mapbutton", old_fragment)
     # No cyan remains in MapButton UI colours (the cyan patch cord is allowed).
@@ -1483,6 +1558,9 @@ def main() -> int:
         "0.65098",
         "0.290196",
         "0.3, 0.34, 0.4",
+        "0.282745",
+        "0.287843",
+        "0.298039",
     ):
         assert old_fragment not in re_root_text, ("root", old_fragment)
 
