@@ -1,6 +1,6 @@
 autowatch = 1;
 inlets = 7;
-outlets = 5;
+outlets = 6;
 
 // Per-slot mapping resolver for MultiMapMod.
 // Inputs (all merged into the single JS inlet):
@@ -13,6 +13,7 @@ outlets = 5;
 // Outputs:
 //   outlet 0: "id <n>"    target id for live.observer's right inlet
 //   outlet 1: hub commands (set / clear)
+//   outlet 5: "id <n>"    direct non-zero target reassert for live.remote~
 
 var slotIndex = 0;
 var record = null;
@@ -98,7 +99,11 @@ function rawTaskTick() {
 }
 function trackTaskTick() {
     if (!record) return;
-    if (attemptResolve()) cancelRetry();
+    // A track move can invalidate live.remote~'s binding even when the
+    // parameter id and saved path still resolve. Always reassert the
+    // resolved non-zero target on a track-list event, not only when the
+    // stored path string changed.
+    if (attemptResolve(true)) cancelRetry();
 }
 function obsRefreshTick() {
     if (!record) return;
@@ -286,6 +291,17 @@ function hubClear() {
     if (slotIndex > 0) outlet(1, "mmmodclear", String(slotIndex));
 }
 
+// Send a resolved non-zero parameter id straight to the p Mapping reassert
+// filter feeding live.remote~'s right inlet. This does not depend on the slot
+// live.observer re-emitting its id property when its target id is unchanged
+// (the normal case after a track reorder), and never carries id 0: explicit
+// unmapping still clears live.remote~ through obj-14 only.
+function reassertRemote(n) {
+    n = Number(n);
+    if (!(n > 0)) return;
+    outlet(5, "id", n);
+}
+
 // ------------------------------------------------------------ display label
 
 var displayOverrideShown = false;
@@ -425,6 +441,7 @@ function onNewMap(n) {
     registryLoaded = true;
     legacySeenId = 0;
     hubSet(record);
+    reassertRemote(n);
     if (rec) applyDisplay(record); else clearDisplay();
     lastEmittedId = n; // the legacy observer path already received this id
     if (!rec) startRetry();
@@ -451,6 +468,7 @@ function onObserved(n) {
             // path changes (track moves) update the record and labels.
             applyDisplay(record);
             cancelRetry();
+            reassertRemote(n);
             scheduleObsRefresh();
         } else {
             // The legacy observer announced some other id than the registry
@@ -464,6 +482,7 @@ function onObserved(n) {
                 lastTargetId = n;
                 lastEmittedId = n;
                 hubSet(record);
+                reassertRemote(n);
                 cancelRetry();
                 if (adopted) {
                     applyDisplay(record);
@@ -855,7 +874,7 @@ function resolveRecord(rec) {
 
 // --------------------------------------------------------- resolve timing
 
-function attemptResolve() {
+function attemptResolve(force) {
     if (!record) return false;
     var res = resolveRecord(record);
     if (!res) {
@@ -872,9 +891,10 @@ function attemptResolve() {
     }
     if (changed) hubSet(record);
     applyDisplay(record);
-    if (pathChanged || lastEmittedId !== Number(res.id)) {
+    if (force || pathChanged || lastEmittedId !== Number(res.id)) {
         lastEmittedId = Number(res.id);
         outlet(0, "id", Number(res.id));
+        reassertRemote(res.id);
     }
     return true;
 }

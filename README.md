@@ -40,12 +40,21 @@ Then reopen the Live Set or remove/re-add the device from Live's browser.
 
 Track reordering is handled event-driven with no polling. The root patcher
 watches the Song's `tracks` and `return_tracks` child lists via
-`live.path live_set` + `live.observer`, and broadcasts `---mmmod_tracks` to
-every slot's `p Mapping`. Each mapped slot debounces that broadcast with a
-150 ms one-shot `Task`, calls its existing `attemptResolve()` path, writes any
-relocated path back to the hub, updates the label, and re-emits `id <n>` to the
-slot observer. `live.remote~` uses native Persistent Mapping and stays attached
-to the persistent parameter id across the reorder.
+`live.path live_set` + `live.observer` (through a `deferlow` out of the
+notification context), and broadcasts `---mmmod_tracks` to every slot's
+`p Mapping`. Selecting a track (`live.path live_set view selected_track`) also
+triggers that broadcast. Each mapped slot debounces it with a 150 ms one-shot
+`Task`, resolves its target, writes any relocated path back to the hub,
+updates the label, and **forces a non-zero target reassert** even when the
+stored path and parameter id are unchanged.
+
+Each `SlotStore` also has a dedicated 6th outlet that sends the resolved
+non-zero `id <n>` directly into the same zero-dropping filter that feeds
+`live.remote~`'s right inlet. This is separate from the `id <n>` sent to the
+slot's `live.observer` right inlet: after a track move the parameter id often
+does not change, so relying on `live.observer` to re-emit its `id` property
+back through the display/remote chain is not reliable. A moved track now
+reattaches `live.remote~` explicitly without going through the observer.
 
 Legacy/internal `id 0` messages to `live.remote~` (from start-up, bypass/value
 changes, and the observer/display path-change chain) are filtered out at all
@@ -54,22 +63,23 @@ natively persistent remote target when a track is dragged. Only the explicit
 user Unmap/X path (`obj-14`, driven solely by `p Mapping`'s clear inlet) sends
 `id 0` to `live.remote~` to clear the target and its native persistence.
 
-Caveat: label/path refresh depends on Live emitting a change notification for
-the `tracks` / `return_tracks` child list when tracks are dragged (the
-documented LOM behavior). If a specific Live version omits a notification for a
-gesture, there is deliberately no periodic-poll fallback; the native persistent
-`live.remote~` target still survives because internal `id 0` clears are blocked
-at all times, and the existing bounded retry still covers targets that report
-as lost.
+Caveat: relocating stored paths/labels still depends on Live emitting a change
+notification for the `tracks` / `return_tracks` child list or selected track
+when tracks are dragged (the documented LOM behavior). If a specific Live
+version omits a notification for a gesture, there is deliberately no
+periodic-poll fallback; the existing bounded retry still covers targets that
+report as lost, and the explicit `id <n>` reassert path is exercised whenever
+any track event or observer confirmation arrives.
 
 ## Branches
 
 - `main` — baseline working device state
-- `TrackReorder` — `live.remote~` uses native Persistent Mapping so Live keeps
-  the target attached across reloads and track reordering; legacy/internal
-  `id 0` clears are filtered out at all times, while only the explicit Unmap/X
-  path (`obj-14`) can clear the remote target and native persistence. A root
-  `live.observer` on `tracks`/`return_tracks` broadcasts track-list changes
-  (event-driven, no polling) so labels/registry paths refresh.
+- `TrackReorder` — `live.remote~` uses native Persistent Mapping and is
+  explicitly re-targeted through a dedicated non-zero `id <n>` reassert outlet
+  on every track-list/selected-track event; legacy/internal `id 0` clears are
+  filtered out at all times, while only the explicit Unmap/X path (`obj-14`)
+  can clear the remote target and native persistence. A root `live.observer`
+  on `tracks`/`return_tracks` broadcasts track-list changes (event-driven, no
+  polling) so labels/registry paths refresh.
 - `Recolour` — colour scheme aligned with Ableton's native Max for Live devices
   (Envelope Follower / LFO as references)

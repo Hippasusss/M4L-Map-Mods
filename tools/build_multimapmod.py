@@ -14,6 +14,10 @@ Changes vs the current working device:
   * live.remote~ uses native Persistent Mapping; legacy/internal "id 0"
     clears are dropped, and only the explicit Unmap/X path (obj-14) can clear
     the remote target
+  * SlotStore also emits resolved non-zero targets on a dedicated outlet into
+    the same zero-dropping live.remote~ filter, and forces that reassert on
+    every track-list event, so track reorders reattach live.remote~ even when
+    the parameter id is unchanged and live.observer does not re-emit it
 """
 
 from __future__ import annotations
@@ -296,6 +300,7 @@ def main() -> int:
     d250_id = root_alloc.take(); ids_allocated.append(d250_id)
     lp_tracks_id = root_alloc.take(); ids_allocated.append(lp_tracks_id)
     lp_seltrack_id = root_alloc.take(); ids_allocated.append(lp_seltrack_id)
+    d_path_id = root_alloc.take(); ids_allocated.append(d_path_id)
     obs_tracks_id = root_alloc.take(); ids_allocated.append(obs_tracks_id)
     obs_return_id = root_alloc.take(); ids_allocated.append(obs_return_id)
     t_tracks_id = root_alloc.take(); ids_allocated.append(t_tracks_id)
@@ -348,6 +353,7 @@ def main() -> int:
     d250_box = newobj(d250_id, "delay 250", [94.0, 312.0, 64.0, 20.0])
     lp_tracks_box = newobj(lp_tracks_id, "live.path live_set", [330.0, 360.0, 130.0, 20.0], 1, 3, ["", "", ""])
     lp_seltrack_box = newobj(lp_seltrack_id, "live.path live_set view selected_track", [330.0, 392.0, 250.0, 20.0], 1, 3, ["", "", ""])
+    d_path_box = newobj(d_path_id, "deferlow", [430.0, 330.0, 52.0, 20.0])
     obs_tracks_box = newobj(obs_tracks_id, "live.observer tracks", [500.0, 330.0, 150.0, 20.0], 2, 2, ["", ""])
     obs_return_box = newobj(obs_return_id, "live.observer return_tracks", [500.0, 362.0, 180.0, 20.0], 2, 2, ["", ""])
     t_tracks_box = newobj(t_tracks_id, "t b", [720.0, 346.0, 32.0, 20.0], 1, 1, ["bang"])
@@ -363,6 +369,7 @@ def main() -> int:
             d250_box,
             lp_tracks_box,
             lp_seltrack_box,
+            d_path_box,
             obs_tracks_box,
             obs_return_box,
             t_tracks_box,
@@ -380,10 +387,12 @@ def main() -> int:
             line(d250_id, 0, pr_id, 0),
             line("obj-26", 0, pr_id, 0),
             # Event-driven track-list observation (no polling): live.path sends
-            # the Song id to both observers; any tracks/return_tracks change is
-            # reduced to a bang and broadcast device-locally to every slot.
-            line(lp_tracks_id, 1, obs_tracks_id, 1),
-            line(lp_tracks_id, 1, obs_return_id, 1),
+            # the Song id to both observers (deferred out of the notification
+            # context); any tracks/return_tracks change is reduced to a bang
+            # and broadcast device-locally to every slot.
+            line(lp_tracks_id, 1, d_path_id, 0),
+            line(d_path_id, 0, obs_tracks_id, 1),
+            line(d_path_id, 0, obs_return_id, 1),
             line(obs_tracks_id, 0, t_tracks_id, 0),
             line(obs_return_id, 0, t_tracks_id, 0),
             # Selecting a track (e.g. while dragging it) also triggers a refresh
@@ -416,8 +425,9 @@ def main() -> int:
         (("obj-27", 0), (d250_id, 0)),
         ((d250_id, 0), (pr_id, 0)),
         (("obj-26", 0), (pr_id, 0)),
-        ((lp_tracks_id, 1), (obs_tracks_id, 1)),
-        ((lp_tracks_id, 1), (obs_return_id, 1)),
+        ((lp_tracks_id, 1), (d_path_id, 0)),
+        ((d_path_id, 0), (obs_tracks_id, 1)),
+        ((d_path_id, 0), (obs_return_id, 1)),
         ((obs_tracks_id, 0), (t_tracks_id, 0)),
         ((obs_return_id, 0), (t_tracks_id, 0)),
         ((lp_seltrack_id, 1), (t_tracks_id, 0)),
@@ -455,12 +465,12 @@ def main() -> int:
     remote_prepend_id = bp_alloc.take(); ids_allocated.append(remote_prepend_id)
 
     pm_inlet = inlet_box(pm_inlet_id, [1130.0, 23.0, 18.0, 18.0])
-    js_box = newobj(js_id, f"js {SLOT_NAME}", [920.0, 176.0, 280.0, 20.0], 7, 5, ["", "", "", "", ""])
+    js_box = newobj(js_id, f"js {SLOT_NAME}", [920.0, 176.0, 280.0, 20.0], 7, 6, ["", "", "", "", "", ""])
     r_reply_box = newobj(r_reply_id, f"r {S_REPLY}", [920.0, 108.0, 150.0, 20.0])
     s_hub_box = newobj(s_hub_id, f"s {S_HUB}", [920.0, 142.0, 130.0, 20.0])
     tb_unmap_box = newobj(tb_unmap_id, "t b", [920.0, 74.0, 32.0, 20.0], 1, 1, ["bang"])
     r_tracks_box = newobj(r_tracks_id, f"r {S_TRACKS}", [1090.0, 108.0, 160.0, 20.0])
-    remote_route_box = newobj(remote_route_id, "route id", [110.0, 640.0, 66.0, 20.0])
+    remote_route_box = newobj(remote_route_id, "route id", [110.0, 640.0, 66.0, 20.0], 1, 2, ["", ""])
     remote_sel_box = newobj(remote_sel_id, "sel 0", [190.0, 640.0, 36.0, 20.0], 1, 2, ["", ""])
     remote_prepend_box = newobj(remote_prepend_id, "prepend id", [250.0, 632.0, 78.0, 20.0])
 
@@ -543,6 +553,9 @@ def main() -> int:
             line(r_tracks_id, 0, js_id, 6),
             line(js_id, 1, s_hub_id, 0),
             line(js_id, 0, "obj-18", 1),
+            # Direct non-zero id reassert for live.remote~ (track reorder
+            # recovery), merged into the same zero-dropping filter.
+            line(js_id, 5, remote_route_id, 0),
             line(js_id, 2, "obj-15", 0),
             line(js_id, 4, "obj-9", 0),
             line(js_id, 3, "obj-8", 1),
@@ -561,6 +574,7 @@ def main() -> int:
         (("obj-84", 1), (js_id, 0)),
         ((js_id, 1), (s_hub_id, 0)),
         ((js_id, 0), ("obj-18", 1)),
+        ((js_id, 5), (remote_route_id, 0)),
         ((js_id, 2), ("obj-15", 0)),
         ((js_id, 4), ("obj-9", 0)),
         ((js_id, 3), ("obj-8", 1)),
@@ -595,6 +609,12 @@ def main() -> int:
     assert remote_id_sources == sorted([(remote_prepend_id, 0), ("obj-14", 0)]), remote_id_sources
     # Internal id 0 branch must stay disconnected: sel 0 outlet 0 has no wires.
     assert all(c[0] != (remote_sel_id, 0) for c in pm_cords), "internal id 0 must be dropped"
+    # Unmatched (non-"id") messages such as a stray bang must not reach remote.
+    assert all(c[0] != (remote_route_id, 1) for c in pm_cords)
+    # The direct JS reassert path must feed the non-zero filter, never the
+    # live.remote~ id inlet directly.
+    assert ((js_id, 5), (remote_route_id, 0)) in pm_cords
+    assert all(c[1] != ("obj-121", 1) or c[0] in ((remote_prepend_id, 0), ("obj-14", 0)) for c in pm_cords)
     # No legacy/startup timer may open a zero gate on live.remote~.
     pm_text = json.dumps(pm)
     assert "delay 2200" not in pm_text
@@ -604,8 +624,11 @@ def main() -> int:
     assert obj14_sources == [("obj-7", 1)], obj14_sources
 
     assert js_box["box"]["numinlets"] == 7
+    assert js_box["box"]["numoutlets"] == 6
     js_inlets = sorted(c[1][1] for c in pm_cords if c[1][0] == js_id)
     assert js_inlets == [0, 1, 2, 3, 4, 5, 6], js_inlets
+    js_outlets = sorted(c[0][1] for c in pm_cords if c[0][0] == js_id)
+    assert js_outlets == [0, 1, 2, 3, 4, 5], js_outlets
 
     # check inlet ordering is as intended
     pm_inlets = sorted(
@@ -681,6 +704,7 @@ def main() -> int:
     assert S_TRACKS in re_root_text and S_TRACKS in re_mb_text
     re_root_boxes = {h["box"]["id"]: h["box"] for h in re_root["patcher"]["boxes"]}
     assert re_root_boxes[lp_tracks_id]["text"] == "live.path live_set"
+    assert re_root_boxes[d_path_id]["text"] == "deferlow"
     assert re_root_boxes[obs_tracks_id]["text"] == "live.observer tracks"
     assert re_root_boxes[obs_return_id]["text"] == "live.observer return_tracks"
     assert re_root_boxes[t_tracks_id]["text"] == "t b"
