@@ -17,6 +17,10 @@ Changes vs the current working device:
     black label text on yellow when mapped, and the native cyan EF/LFO
     control accent for the input dial and curve numboxes (styling only; no
     boxes, cords, labels or JS behaviour are added, removed or rewired)
+  * at runtime every Map button / control foreground, stroke, fill, needle
+    and accent follows the Live theme's single "LCD Text / Icon" yellow,
+    while dark panels and dark text on yellow fills use "LCD Background"
+    and the device background uses live.colors surface_bg / "Device Background"
 """
 
 from __future__ import annotations
@@ -914,11 +918,15 @@ def recolour_mapbutton(mp):
 # Dynamic Live theme colours (same mechanism as Envelope Follower / liveui.map)
 # =============================================================================
 DYN_YELLOW = '"LCD Text / Icon"'
-DYN_BLUE = '"LCD Text / Icon Variant"'
 DYN_DARK = '"LCD Background"'
 DYN_DEVICE_BG = '"Device Background"'
-DYN_TEXT = '"Text / Icon"'
-DYN_INACTIVE = '"LCD Text / Icon (Inactive)"'
+# Dynamic theme names that must never be used for map buttons/controls: all
+# non-background control accents follow the single LCD Text / Icon yellow.
+DYN_BANNED = (
+    '"LCD Text / Icon Variant"',
+    '"Text / Icon"',
+    '"LCD Text / Icon (Inactive)"',
+)
 
 
 def _id_taker(patcher):
@@ -961,32 +969,32 @@ def apply_theme_dynamic_root(rp):
     add_msg(
         'bgcolor "LCD Background"; bgoncolor "LCD Background"; activebgcolor "LCD Background"; '
         'activebgoncolor "LCD Background"; bordercolor "LCD Background"; focusbordercolor "LCD Text / Icon"; '
-        'textcolor "Text / Icon"; activetextcolor "Text / Icon"; activetextoncolor "LCD Text / Icon"',
+        'textcolor "LCD Text / Icon"; activetextcolor "LCD Text / Icon"; activetextoncolor "LCD Text / Icon"',
         bypass, 116,
     )
     add_msg(
         'bgcolor "LCD Background"; bgoncolor "LCD Background"; activebgcolor "LCD Text / Icon"; '
-        'activebgoncolor "LCD Text / Icon"; bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon"',
+        'activebgoncolor "LCD Text / Icon"; bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
         toggles, 150,
     )
     add_msg(
-        'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon Variant"; '
-        'activetricolor "LCD Text / Icon Variant"; activetricolor2 "LCD Text / Icon Variant"; '
-        'activeslidercolor "LCD Text / Icon Variant"; tricolor2 "Text / Icon"; '
-        'bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon Variant"',
+        'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon"; '
+        'activetricolor "LCD Text / Icon"; activetricolor2 "LCD Text / Icon"; '
+        'activeslidercolor "LCD Text / Icon"; tricolor2 "LCD Text / Icon"; '
+        'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
         curves, 184,
     )
     add_msg(
-        'textcolor "Text / Icon"; activedialcolor "LCD Text / Icon Variant"; '
-        'activeneedlecolor "LCD Text / Icon Variant"; needlecolor "Text / Icon"; '
-        'tricolor "LCD Text / Icon Variant"; tribordercolor "LCD Text / Icon Variant"; '
-        'panelcolor "LCD Background"; bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon Variant"',
+        'textcolor "LCD Text / Icon"; activedialcolor "LCD Text / Icon"; '
+        'activeneedlecolor "LCD Text / Icon"; needlecolor "LCD Text / Icon"; '
+        'tricolor "LCD Text / Icon"; tribordercolor "LCD Text / Icon"; '
+        'panelcolor "LCD Background"; bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
         ["obj-4"], 218,
     )
     add_msg(
         'bgcolor "LCD Background"; bgoncolor "LCD Background"; activebgcolor "LCD Background"; '
-        'activebgoncolor "LCD Background"; bordercolor "LCD Background"; focusbordercolor "Text / Icon"; '
-        'textcolor "Text / Icon"; activetextcolor "LCD Text / Icon"; activetextoncolor "LCD Text / Icon"',
+        'activebgoncolor "LCD Background"; bordercolor "LCD Background"; focusbordercolor "LCD Text / Icon"; '
+        'textcolor "LCD Text / Icon"; activetextcolor "LCD Text / Icon"; activetextoncolor "LCD Text / Icon"',
         ["obj-56"], 252,
     )
     add_msg('bgcolor "Device Background"; bordercolor "Device Background"', ["obj-6"], 286)
@@ -1034,8 +1042,8 @@ def apply_theme_dynamic_mapbutton(mp):
     for bid, y in (("obj-20", 142), ("obj-26", 176)):
         add_msg(
             'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon"; '
-            'activetricolor "LCD Text / Icon"; activetricolor2 "LCD Text / Icon"; tricolor2 "Text / Icon"; '
-            'bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon"',
+            'activetricolor "LCD Text / Icon"; activetricolor2 "LCD Text / Icon"; tricolor2 "LCD Text / Icon"; '
+            'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
             bid, y,
         )
 
@@ -1586,40 +1594,152 @@ def main() -> int:
         all(abs(a - b) <= 1e-5 for a, b in zip(c, CYAN_CORD)) for c in re_cords
     )
 
-    # Runtime colour messages overwrite static colours, so assert they all use
-    # the new yellow/black/clear values (no legacy slate/cyan/white states).
-    colour_attrs = {
-        "bgcolor", "bgoncolor", "activebgcolor", "activebgoncolor",
-        "bordercolor", "textcolor", "activetextcolor", "activetextoncolor",
-        "focusbordercolor", "panelcolor", "textoncolor",
-    }
+    # Runtime dynamic theme colour messages: every control foreground, stroke,
+    # fill, needle and accent uses the single LCD Text / Icon yellow; only
+    # panels and dark text on yellow fills use LCD Background, and the device
+    # background uses Device Background. No Variant/Text/Inactive names remain.
+    allowed_dyn = {DYN_YELLOW, DYN_DARK, DYN_DEVICE_BG}
+
+    def all_message_texts(patcher):
+        out = []
+        for h in patcher.get("boxes", []):
+            box = h["box"]
+            if box.get("maxclass") == "message":
+                out.append(box.get("text", ""))
+            if "patcher" in box:
+                out.extend(all_message_texts(box["patcher"]))
+        return out
+
+    root_msgs = all_message_texts(rrp)
+    mb_msgs = all_message_texts(rmp)
+    for label, msgs in (("root", root_msgs), ("mapbutton", mb_msgs)):
+        assert msgs
+        for msg in msgs:
+            for banned in DYN_BANNED:
+                assert banned not in msg, (label, msg, banned)
+            for quoted in re.findall(r'"[^"]*"', msg):
+                assert quoted in allowed_dyn, (label, quoted, msg)
+    for banned in DYN_BANNED:
+        # Also guard the serialized payloads (quotes escaped in JSON).
+        escaped = json.dumps(banned)[1:-1]
+        assert escaped not in re_root_text, ("root", banned)
+        assert escaped not in re_mb_text, ("mapbutton", banned)
+
+    # MapButton state-transition subpatchers use only yellow accents and dark
+    # backgrounds (mapped label keeps dark text on the yellow fill).
     for mr in ("p mapped", "p inactive", "p color", "p changeButtonStates", "p Mapping"):
         patcher = find_box_by_text(rmp, mr)["patcher"]
+        seen = set()
         for h in patcher["boxes"]:
             box = h["box"]
             if box.get("maxclass") != "message":
                 continue
             txt = box.get("text", "")
-            if " " not in txt:
+            quoted = re.findall(r'"[^"]*"', txt)
+            if not quoted:
                 continue
-            attr = txt.split(" ", 1)[0]
-            if attr not in colour_attrs:
-                continue
-            assert '"' in txt and any(
-                name in txt for name in (
-                    DYN_YELLOW, DYN_DARK, DYN_BLUE, DYN_TEXT, DYN_INACTIVE,
-                )
-            ), (mr, box["id"], txt)
-    # Runtime dynamic theme colour messages exist in root and MapButton.
-    root_msgs = [h["box"].get("text", "") for h in rrp["boxes"] if h["box"].get("maxclass") == "message"]
-    mb_msgs = [h["box"].get("text", "") for h in rmp["boxes"] if h["box"].get("maxclass") == "message"]
-    for text, where, name in (
-        ('textcolor "LCD Text / Icon"', mb_msgs, DYN_YELLOW),
-        ('bgcolor "LCD Background"', mb_msgs, DYN_DARK),
-        ('textcolor "LCD Text / Icon Variant"', root_msgs, DYN_BLUE),
-        ('bgcolor "Device Background"', root_msgs, DYN_DEVICE_BG),
+            assert len(quoted) == 1 and quoted[0] in (DYN_YELLOW, DYN_DARK), (
+                mr, box.get("id"), txt,
+            )
+            seen.add(quoted[0])
+        assert DYN_YELLOW in seen and DYN_DARK in seen, (mr, seen)
+
+    # Root controls: every non-background control colour uses LCD Text / Icon;
+    # backgrounds remain LCD Background / Device Background.
+    def msg_with(msgs, fragment):
+        matches = [m for m in msgs if fragment in m]
+        assert matches, fragment
+        return matches
+
+    bypass_msg = next(
+        m for m in msg_with(root_msgs, 'focusbordercolor "LCD Text / Icon"; textcolor "LCD Text / Icon"')
+        if 'activebgcolor "LCD Background"' in m
+    )
+    for attr in ("textcolor", "activetextcolor", "activetextoncolor", "focusbordercolor"):
+        assert f'{attr} {DYN_YELLOW}' in bypass_msg, (attr, bypass_msg)
+    toggle_msg = next(
+        m for m in msg_with(root_msgs, 'activebgcolor "LCD Text / Icon"')
+        if f'bordercolor {DYN_YELLOW}' in m and f'focusbordercolor {DYN_YELLOW}' in m
+    )
+    for attr in ("activebgcolor", "activebgoncolor", "bordercolor", "focusbordercolor"):
+        assert f'{attr} {DYN_YELLOW}' in toggle_msg, (attr, toggle_msg)
+    curve_msg = next(m for m in root_msgs if f'activeslidercolor {DYN_YELLOW}' in m)
+    for attr in (
+        "textcolor", "activetricolor", "activetricolor2", "activeslidercolor",
+        "tricolor2", "bordercolor", "focusbordercolor",
     ):
-        assert any(text in m for m in where), (text, name)
+        assert f'{attr} {DYN_YELLOW}' in curve_msg, (attr, curve_msg)
+    assert f'bgcolor {DYN_DARK}' in curve_msg and f'activebgcolor {DYN_DARK}' in curve_msg
+    dial_msg = next(m for m in root_msgs if f'activedialcolor {DYN_YELLOW}' in m)
+    for attr in (
+        "textcolor", "activedialcolor", "activeneedlecolor", "needlecolor",
+        "tricolor", "tribordercolor", "bordercolor", "focusbordercolor",
+    ):
+        assert f'{attr} {DYN_YELLOW}' in dial_msg, (attr, dial_msg)
+    assert f'panelcolor {DYN_DARK}' in dial_msg
+    tab_msg = next(
+        m for m in root_msgs
+        if f'focusbordercolor {DYN_YELLOW}' in m and f'textcolor {DYN_YELLOW}' in m
+        and f'activetextcolor {DYN_YELLOW}' in m and f'activetextoncolor {DYN_YELLOW}' in m
+    )
+    assert tab_msg
+    assert any(f'bgcolor {DYN_DARK}' in m for m in root_msgs)
+    assert any(
+        f'bgcolor {DYN_DEVICE_BG}' in m and f'bordercolor {DYN_DEVICE_BG}' in m
+        for m in root_msgs
+    )
+
+    # MapButton top-level runtime messages: yellow accents, dark text on yellow.
+    def msgs_targeting(patcher, target_id):
+        source_ids = {
+            l["patchline"]["source"][0]
+            for l in patcher.get("lines", [])
+            if tuple(l["patchline"]["destination"]) == (target_id, 0)
+        }
+        return [
+            h["box"]["text"] for h in patcher["boxes"]
+            if h["box"].get("maxclass") == "message"
+            and h["box"].get("id") in source_ids
+        ]
+
+    map_msgs = msgs_targeting(rmp, "obj-19")
+    assert len(map_msgs) == 1, map_msgs
+    map_msg = map_msgs[0]
+    for attr in (
+        "textcolor", "activetextcolor", "activebgcolor", "activebgoncolor",
+        "bordercolor", "focusbordercolor",
+    ):
+        assert f'{attr} {DYN_YELLOW}' in map_msg, (attr, map_msg)
+    assert f'activetextoncolor {DYN_DARK}' in map_msg
+    assert f'bgcolor {DYN_DARK}' in map_msg and f'bgoncolor {DYN_DARK}' in map_msg
+    x_msgs = msgs_targeting(rmp, "obj-15")
+    assert len(x_msgs) == 1, x_msgs
+    x_msg = x_msgs[0]
+    for attr in (
+        "textcolor", "bgoncolor", "activebgcolor", "activebgoncolor",
+        "bordercolor", "focusbordercolor",
+    ):
+        assert f'{attr} {DYN_YELLOW}' in x_msg, (attr, x_msg)
+    assert f'activetextoncolor {DYN_DARK}' in x_msg
+    assert f'bgcolor {DYN_DARK}' in x_msg and f'activetextcolor {DYN_DARK}' in x_msg
+    for bid in ("obj-20", "obj-26"):
+        num_msgs = msgs_targeting(rmp, bid)
+        assert len(num_msgs) == 1, (bid, num_msgs)
+        num_msg = num_msgs[0]
+        for attr in (
+            "textcolor", "activetricolor", "activetricolor2", "tricolor2",
+            "bordercolor", "focusbordercolor",
+        ):
+            assert f'{attr} {DYN_YELLOW}' in num_msg, (bid, attr, num_msg)
+        assert f'bgcolor {DYN_DARK}' in num_msg and f'activebgcolor {DYN_DARK}' in num_msg
+    # Mapped Map label switches to dark text (on the yellow fill).
+    mapped_p = find_box_by_text(rmp, "p mapped")["patcher"]
+    mapped_msg = next(
+        h["box"]["text"] for h in mapped_p["boxes"]
+        if h["box"].get("maxclass") == "message"
+        and h["box"].get("id", "") == "obj-3"
+    )
+    assert mapped_msg == f'activetextcolor {DYN_DARK}', mapped_msg
     # Root background follows live.colors surface_bg directly.
     root_cords_final = {(tuple(l["patchline"]["source"]), tuple(l["patchline"]["destination"])) for l in rrp["lines"]}
     assert (("obj-17", 0), ("obj-18", 0)) in root_cords_final
