@@ -1595,6 +1595,8 @@ def main() -> int:
     x_button["mode"] = 0
     assert "hidden" not in x_button, x_button.get("hidden")
     x_button["hidden"] = 1
+    assert x_button.get("presentation_rect") == [84.0, 1.0, 15.0, 15.0], x_button.get("presentation_rect")
+    x_button["presentation_rect"] = [84.0, 2.0, 12.0, 12.0]
     x_zero_id = bp_alloc.take(); ids_allocated.append(x_zero_id)
     x_zero_box = newmsg(x_zero_id, "0", [300.0, 102.0, 20.0, 20.0])
     mp["boxes"].append(x_zero_box)
@@ -1924,6 +1926,7 @@ def main() -> int:
     # X is a momentary button (mode 0), hidden on first load until mapped.
     assert re_x.get("mode") == 0, re_x.get("mode")
     assert re_x.get("hidden") == 1, re_x.get("hidden")
+    assert re_x.get("presentation_rect") == [84.0, 2.0, 12.0, 12.0], re_x.get("presentation_rect")
 
     # Map button: unmapped "Map" label is yellow on dark/transparent; mapped
     # state is yellow button with black label (set by runtime messages).
