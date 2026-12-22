@@ -307,30 +307,118 @@ function reassertRemote(n) {
 var displayOverrideShown = false;
 var displayLabel = "";
 
+function stripLabelQuotes(v) {
+    if (v === undefined || v === null) return "";
+    var s = String(v).replace(/^\s+|\s+$/g, "");
+    while (s.length >= 2) {
+        var first = s.charAt(0);
+        var last = s.charAt(s.length - 1);
+        if ((first === '"' && last === '"') || (first === "'" && last === "'")) {
+            s = s.substring(1, s.length - 1).replace(/^\s+|\s+$/g, "");
+        } else {
+            break;
+        }
+    }
+    return s;
+}
+
+function letterForSendIndex(index) {
+    var n = Number(index);
+    if (!(n >= 0) || Math.floor(n) !== n) return "";
+    var out = "";
+    n += 1;
+    while (n > 0) {
+        var rem = (n - 1) % 26;
+        out = String.fromCharCode(65 + rem) + out;
+        n = Math.floor((n - 1) / 26);
+    }
+    return out;
+}
+
+function sendIndexFromRelOrPath(s) {
+    var m = /(^| )mixer_device sends ([0-9]+)$/i.exec(String(s));
+    return m ? Number(m[2]) : -1;
+}
+
+function sendLetterFromRaw(raw) {
+    var s = stripLabelQuotes(raw);
+    var m = /^send\s+([a-z])(?:\s+volume)?$/i.exec(s);
+    if (m) return m[1].toUpperCase();
+    m = /^send\s+([0-9]+)(?:\s+volume)?$/i.exec(s);
+    if (m) {
+        var n = Number(m[1]);
+        // "Send 1" in a raw display name is the first send (A); also treat
+        // "Send 0" as the zero-based LOM index for the first send.
+        if (n === 0) return "A";
+        if (n > 0) return letterForSendIndex(n - 1);
+    }
+    return "";
+}
+
 function computeDisplayLabel(rec, rawOverride) {
     if (!rec) return "";
-    var raw = rawOverride !== undefined && rawOverride !== null && String(rawOverride).length
+    var rawText = rawOverride !== undefined && rawOverride !== null && String(rawOverride).length
         ? String(rawOverride)
         : (rec.name ? String(rec.name) : "");
-    var track = rec.trackName ? String(rec.trackName) : "";
-    var rel = rec.rel ? String(rec.rel) : "";
-    var path = rec.path ? String(rec.path) : "";
+    var raw = stripLabelQuotes(rawText);
+    var rawLower = raw.toLowerCase();
+    var track = stripLabelQuotes(rec.trackName);
+    var rel = stripLabelQuotes(rec.rel);
+    var path = stripLabelQuotes(rec.path);
+    var relLower = rel.toLowerCase();
+    var pathLower = path.toLowerCase();
+    var looksLikeDeviceParam = Number(rec.deviceId) > 0 ||
+        Number(rec.paramIndex) >= 0 ||
+        /(^| )devices [0-9]+/.test(pathLower) ||
+        /(^| )parameters [0-9]+/.test(pathLower);
 
-    // Mixer track activator ("Speaker On" / Track Activator): show track name.
-    var isActivator = (rel === "mixer_device track_activator") ||
-        /(^| )mixer_device track_activator$/.test(path) ||
-        raw === "Track Activator" || raw === "Speaker On";
+    // Track volume ("Track Volume" / "Volume"): "Track Name | Vol".
+    var isTrackVolume = relLower === "mixer_device volume" ||
+        /(^| )mixer_device volume$/.test(pathLower) ||
+        rawLower === "track volume" ||
+        (rawLower === "volume" && !looksLikeDeviceParam);
+    if (isTrackVolume) {
+        return track ? track + " | Vol" : false;
+    }
+
+    // Track panning ("Track Pan" / "Pan" / "Panning"):
+    // "Track Name | pan".
+    var isTrackPan = relLower === "mixer_device panning" ||
+        /(^| )mixer_device panning$/.test(pathLower) ||
+        rawLower === "track pan" ||
+        rawLower === "panning" ||
+        (rawLower === "pan" && !looksLikeDeviceParam);
+    if (isTrackPan) {
+        return track ? track + " | pan" : false;
+    }
+
+    // Mixer track activator ("Speaker On" / Track Activator):
+    // "Track Name | Off".
+    var isActivator = relLower === "mixer_device track_activator" ||
+        /(^| )mixer_device track_activator$/.test(pathLower) ||
+        rawLower === "track activator" || rawLower === "speaker on";
     if (isActivator) {
-        return track ? track : false;
+        return track ? track + " | Off" : false;
+    }
+
+    // Track and return-track sends: "mixer_device sends M" (zero-based in
+    // Live's LOM, so 0 -> A, 1 -> B, ...): "Track Name | SndA".
+    var sendIndex = sendIndexFromRelOrPath(rel);
+    if (sendIndex < 0) sendIndex = sendIndexFromRelOrPath(path);
+    var sendLetter = sendIndex >= 0
+        ? letterForSendIndex(sendIndex)
+        : sendLetterFromRaw(raw);
+    if (sendLetter) {
+        return track ? track + " | Snd" + sendLetter : false;
     }
 
     // Device activator (parameters[0], normally named "Device On"):
     // show "Track Name | Device Name".
     var isDeviceOn = Number(rec.deviceId) > 0 &&
         Number(rec.paramIndex) === 0 &&
-        (raw.toLowerCase() === "device on" || /(^|[^a-z])on([^a-z]|$)/i.test(raw));
+        (rawLower === "device on" || /(^|[^a-z])on([^a-z]|$)/i.test(raw));
     if (isDeviceOn) {
-        var dev = rec.deviceName ? String(rec.deviceName) : "";
+        var dev = stripLabelQuotes(rec.deviceName);
         if (track && dev) return track + " | " + dev;
         if (track) return track;
         if (dev) return dev;

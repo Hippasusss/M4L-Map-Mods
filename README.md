@@ -36,6 +36,20 @@ cp dist/MultiMapMod.amxd \
 
 Then reopen the Live Set or remove/re-add the device from Live's browser.
 
+## Map button colours
+
+The Map button's mapped/unmapped state colours are owned by `p Mapping`:
+- unassigned: `activebgcolor "LCD Background"` (dark/transparent fill) and
+  `activetextcolor "LCD Text / Icon"` (yellow label)
+- mapped: `activebgcolor "LCD Text / Icon"` (yellow fill) and
+  `activetextcolor "LCD Background"` (dark label)
+
+The MapButton root loadbang only applies state-independent dynamic theme
+colours; it does not set `activebgcolor` or `activetextcolor`, so an unassigned
+slot never starts with the mapped yellow background before `p Mapping` sends a
+state message. The static fallback is transparent (`activebgcolor` clear) with
+yellow text and border.
+
 ## Track reorder handling
 
 Track reordering is handled event-driven with no polling. The root patcher

@@ -37,6 +37,10 @@ Changes vs the current working device:
     Live dynamic "LCD Text / Icon" yellow (with static yellow fallback); root
     controls keep neutral text and blue Variant accents so their labels do not
     turn yellow
+  * Map button state colours (active background/text) are owned by p Mapping's
+    unassigned/mapped dynamic messages; the MapButton root loadbang does not
+    override them, so an unassigned Map button never starts with the mapped
+    yellow background on first device load
 """
 
 from __future__ import annotations
@@ -1055,10 +1059,18 @@ def apply_theme_dynamic_mapbutton(mp):
             mp["lines"].append(line(lb, 0, mid, 0))
             mp["lines"].append(line(mid, 0, target, 0))
 
+    # State-dependent Map button colours (activebgcolor / activetextcolor) are
+    # owned by p Mapping's unassigned/mapped branches (messages obj-60/obj-59
+    # and obj-42/obj-43 below). Do not set them here: this root loadbang runs
+    # outside p Mapping's state transition, and setting activebgcolor to the
+    # mapped yellow made an unassigned button render with a yellow background
+    # on first device load until a mapping was assigned/unassigned. Leaving
+    # them out keeps the static unassigned fallback (transparent background,
+    # yellow text) until p Mapping sends the state-specific dynamic colours.
     add_msg(
         'bgcolor "LCD Background"; bgoncolor "LCD Background"; textcolor "LCD Text / Icon"; '
-        'activetextcolor "LCD Text / Icon"; activetextoncolor "LCD Background"; '
-        'activebgcolor "LCD Text / Icon"; activebgoncolor "LCD Text / Icon"; '
+        'activetextoncolor "LCD Background"; '
+        'activebgoncolor "LCD Text / Icon"; '
         'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
         "obj-19", 74,
     )
@@ -1831,6 +1843,7 @@ def main() -> int:
 
     # Map button: unmapped "Map" label is yellow on dark/transparent; mapped
     # state is yellow button with black label (set by runtime messages).
+    # Static fallback must never be a yellow background.
     re_map = top_box(rmp, "obj-19")
     for key, value in (
         ("activebgcolor", CLEAR),
@@ -1844,6 +1857,8 @@ def main() -> int:
         ("activetextoncolor", DARK_TEXT),
     ):
         assert_color(re_map[key], value)
+    assert_color(re_map["activebgcolor"], CLEAR)
+    assert tuple(re_map["activebgcolor"]) != tuple(YELLOW)
 
     # Min/Max numboxes: all control accents/borders/text are yellow.
     for bid in ("obj-20", "obj-26"):
@@ -1981,19 +1996,48 @@ def main() -> int:
     assert not any(h["box"]["id"] == "obj-6" for h in rrp["boxes"])
     assert all(h["box"]["id"] not in deleted_ids for h in rrp["boxes"])
 
-    # MapButton bpatcher: Map, X and Min/Max controls are all LCD Text / Icon
+    # MapButton bpatcher: Map, X and Min/Max controls use LCD Text / Icon
     # yellow on dark LCD Background, with dark text on yellow fills.
-    assert colour_attrs_targeting(rmp, ["obj-19"]) == {
+    # The Map button's state-dependent active background/text are deliberately
+    # NOT set by the MapButton root loadbang: p Mapping owns them, so the
+    # initial unassigned button cannot inherit the mapped yellow background.
+    map_root_loadbang_attrs = colour_attrs_targeting(rmp, ["obj-19"])
+    assert map_root_loadbang_attrs == {
         "bgcolor": DYN_DARK,
         "bgoncolor": DYN_DARK,
         "textcolor": DYN_YELLOW,
-        "activetextcolor": DYN_YELLOW,
         "activetextoncolor": DYN_DARK,
-        "activebgcolor": DYN_YELLOW,
         "activebgoncolor": DYN_YELLOW,
         "bordercolor": DYN_YELLOW,
         "focusbordercolor": DYN_YELLOW,
-    }
+    }, map_root_loadbang_attrs
+    assert "activebgcolor" not in map_root_loadbang_attrs
+    assert "activetextcolor" not in map_root_loadbang_attrs
+
+    # p Mapping owns the Map button state colours: unassigned = LCD Background
+    # active background + yellow text; mapped = yellow active background + dark
+    # text. Both branches must use dynamic theme names and wire to obj-39 ->
+    # MapButton root obj-19 (p Mapping outlet 3).
+    pm_state = find_box_by_text(rmp, "p Mapping")["patcher"]
+    assert top_box(pm_state, "obj-60")["text"] == f"activebgcolor {DYN_DARK}"
+    assert top_box(pm_state, "obj-59")["text"] == f"activebgcolor {DYN_YELLOW}"
+    assert top_box(pm_state, "obj-42")["text"] == f"activetextcolor {DYN_YELLOW}"
+    assert top_box(pm_state, "obj-43")["text"] == f"activetextcolor {DYN_DARK}"
+    pm_state_cords = cord_set(pm_state["lines"])
+    assert (("obj-15", 0), ("obj-21", 0)) in pm_state_cords
+    assert (("obj-21", 0), ("obj-23", 0)) in pm_state_cords
+    assert (("obj-21", 1), ("obj-24", 0)) in pm_state_cords
+    for bid in ("obj-60", "obj-59", "obj-42", "obj-43"):
+        assert ((bid, 0), ("obj-39", 0)) in pm_state_cords, bid
+    assert (("obj-23", 0), ("obj-60", 0)) in pm_state_cords
+    assert (("obj-23", 0), ("obj-42", 0)) in pm_state_cords
+    assert (("obj-24", 0), ("obj-59", 0)) in pm_state_cords
+    assert (("obj-24", 0), ("obj-43", 0)) in pm_state_cords
+    mb_cords = cord_set(rmp["lines"])
+    assert (("obj-29", 3), ("obj-19", 0)) in mb_cords
+    pm_state_msgs = all_message_texts(pm_state)
+    assert pm_state_msgs.count(f"activebgcolor {DYN_YELLOW}") == 1, "only mapped p Mapping branch may set yellow activebgcolor"
+    assert pm_state_msgs.count(f"activebgcolor {DYN_DARK}") == 1, "only unassigned p Mapping branch may set dark activebgcolor"
     assert colour_attrs_targeting(rmp, ["obj-15"]) == {
         "bgcolor": DYN_DARK,
         "bgoncolor": DYN_YELLOW,
