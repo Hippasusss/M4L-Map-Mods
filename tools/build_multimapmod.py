@@ -1492,13 +1492,12 @@ def main() -> int:
             line(js_id, 1, s_hub_id, 0),
             line(js_id, 0, "obj-18", 1),
             # Direct non-zero id reassert for live.remote~ (track reorder
-            # recovery), merged into the same zero-dropping filter.
+            # recovery), merged into the same zero-dropping filter. Do NOT
+            # also feed this id into p Mapping's obj-40 display/Range~ chain:
+            # that retriggers getParamInfo/zl compare and changes the Map
+            # button's active state/background (yellow fill) compared with
+            # the Recolour build, so the UI must stay on the original path.
             line(js_id, 5, remote_route_id, 0),
-            # Also feed the resolved id into p Mapping's register/display/
-            # Range~ chain (bypasses the mapped-state gate so a relocated or
-            # re-created parameter id updates Range~ and getParamInfo even
-            # when the display still shows a mapped parameter).
-            line(js_id, 5, "obj-40", 0),
             line(js_id, 2, "obj-15", 0),
             line(js_id, 4, "obj-9", 0),
             line(js_id, 3, "obj-8", 1),
@@ -1518,7 +1517,6 @@ def main() -> int:
         ((js_id, 1), (s_hub_id, 0)),
         ((js_id, 0), ("obj-18", 1)),
         ((js_id, 5), (remote_route_id, 0)),
-        ((js_id, 5), ("obj-40", 0)),
         ((js_id, 2), ("obj-15", 0)),
         ((js_id, 4), ("obj-9", 0)),
         ((js_id, 3), ("obj-8", 1)),
@@ -1614,7 +1612,8 @@ def main() -> int:
     js_inlets = sorted(c[1][1] for c in pm_cords if c[1][0] == js_id)
     assert js_inlets == [0, 1, 2, 3, 4, 5, 6], js_inlets
     js_outlets = sorted(c[0][1] for c in pm_cords if c[0][0] == js_id)
-    assert js_outlets == [0, 1, 2, 3, 4, 5, 5], js_outlets
+    assert js_outlets == [0, 1, 2, 3, 4, 5], js_outlets
+    assert ((js_id, 5), ("obj-40", 0)) not in pm_cords
     assert pm_boxes_by_id["obj-40"]["text"] == "t b l"
 
     # check inlet ordering is as intended

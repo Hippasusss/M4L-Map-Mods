@@ -50,14 +50,13 @@ stored path and parameter id are unchanged.
 
 Each `SlotStore` also has a dedicated 6th outlet that sends the resolved
 non-zero `id <n>` directly into the same zero-dropping filter that feeds
-`live.remote~`'s right inlet, and into `p Mapping`'s id register/display/
-Range~ chain (bypassing the mapped-state gate so a relocated or re-created
-parameter id still refreshes `Range~` and `getParamInfo`). This is separate
-from the `id <n>` sent to the slot's `live.observer` right inlet: after a
-track move the parameter id often does not change, so relying on
-`live.observer` to re-emit its `id` property back through the display/remote
-chain is not reliable. A moved track now reattaches `live.remote~` and refreshes
-the range/label explicitly without going through the observer.
+`live.remote~`'s right inlet. This is separate from the `id <n>` sent to the
+slot's `live.observer` right inlet: after a track move the parameter id often
+does not change, so relying on `live.observer` to re-emit its `id` property
+back through the remote chain is not reliable. The direct reassert is kept off
+`p Mapping`'s `obj-40` display/Range~ input because retriggering that chain
+changes the Map button's active state/background compared with the Recolour
+build.
 
 Legacy/internal `id 0` messages to `live.remote~` (from start-up, bypass/value
 changes, and the observer/display path-change chain) are filtered out at all
