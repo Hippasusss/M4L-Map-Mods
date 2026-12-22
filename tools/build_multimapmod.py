@@ -9,6 +9,8 @@ Changes vs the current working device:
   * every MapButton receives its slot index (1..8) through a new 4th inlet
   * legacy live.observer storage is kept for migration/backwards compatibility
   * previous refresh mechanism uses device-local ---mmmod_refresh names
+  * root live.path/live.observer watches Song tracks/return_tracks and
+    broadcasts ---mmmod_tracks (event-driven, no polling) to every slot
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ SLOT_NAME = "MultiMapMod.SlotStore.js"
 S_HUB = "---mmmod_hub"
 S_REPLY = "---mmmod_hub_reply"
 S_REFRESH = "---mmmod_refresh"
+S_TRACKS = "---mmmod_tracks"
 MAX_EPOCH_OFFSET = 2082844800
 
 MAP_INSTANCES = [
@@ -288,6 +291,11 @@ def main() -> int:
     pre_id = root_alloc.take(); ids_allocated.append(pre_id)
     s_reply_id = root_alloc.take(); ids_allocated.append(s_reply_id)
     d250_id = root_alloc.take(); ids_allocated.append(d250_id)
+    lp_tracks_id = root_alloc.take(); ids_allocated.append(lp_tracks_id)
+    obs_tracks_id = root_alloc.take(); ids_allocated.append(obs_tracks_id)
+    obs_return_id = root_alloc.take(); ids_allocated.append(obs_return_id)
+    t_tracks_id = root_alloc.take(); ids_allocated.append(t_tracks_id)
+    s_tracks_id = root_alloc.take(); ids_allocated.append(s_tracks_id)
 
     pattr_box = {
         "box": {
@@ -334,8 +342,27 @@ def main() -> int:
     pre_box = newobj(pre_id, "prepend mmmod_state", [540.0, 192.0, 150.0, 20.0])
     s_reply_box = newobj(s_reply_id, f"s {S_REPLY}", [540.0, 280.0, 160.0, 20.0])
     d250_box = newobj(d250_id, "delay 250", [94.0, 312.0, 64.0, 20.0])
+    lp_tracks_box = newobj(lp_tracks_id, "live.path live_set", [330.0, 360.0, 130.0, 20.0], 1, 3, ["", "", ""])
+    obs_tracks_box = newobj(obs_tracks_id, "live.observer tracks", [500.0, 330.0, 150.0, 20.0], 2, 2, ["", ""])
+    obs_return_box = newobj(obs_return_id, "live.observer return_tracks", [500.0, 362.0, 180.0, 20.0], 2, 2, ["", ""])
+    t_tracks_box = newobj(t_tracks_id, "t b", [720.0, 346.0, 32.0, 20.0], 1, 1, ["bang"])
+    s_tracks_box = newobj(s_tracks_id, f"s {S_TRACKS}", [780.0, 346.0, 160.0, 20.0])
 
-    rp["boxes"].extend([pattr_box, hub_box, r_hub_box, pre_box, s_reply_box, d250_box])
+    rp["boxes"].extend(
+        [
+            pattr_box,
+            hub_box,
+            r_hub_box,
+            pre_box,
+            s_reply_box,
+            d250_box,
+            lp_tracks_box,
+            obs_tracks_box,
+            obs_return_box,
+            t_tracks_box,
+            s_tracks_box,
+        ]
+    )
     rp["lines"].extend(
         [
             line(r_hub_id, 0, hub_id, 0),
@@ -346,6 +373,14 @@ def main() -> int:
             line("obj-27", 0, d250_id, 0),
             line(d250_id, 0, pr_id, 0),
             line("obj-26", 0, pr_id, 0),
+            # Event-driven track-list observation (no polling): live.path sends
+            # the Song id to both observers; any tracks/return_tracks change is
+            # reduced to a bang and broadcast device-locally to every slot.
+            line(lp_tracks_id, 1, obs_tracks_id, 1),
+            line(lp_tracks_id, 1, obs_return_id, 1),
+            line(obs_tracks_id, 0, t_tracks_id, 0),
+            line(obs_return_id, 0, t_tracks_id, 0),
+            line(t_tracks_id, 0, s_tracks_id, 0),
         ]
     )
 
@@ -373,6 +408,11 @@ def main() -> int:
         (("obj-27", 0), (d250_id, 0)),
         ((d250_id, 0), (pr_id, 0)),
         (("obj-26", 0), (pr_id, 0)),
+        ((lp_tracks_id, 1), (obs_tracks_id, 1)),
+        ((lp_tracks_id, 1), (obs_return_id, 1)),
+        ((obs_tracks_id, 0), (t_tracks_id, 0)),
+        ((obs_return_id, 0), (t_tracks_id, 0)),
+        ((t_tracks_id, 0), (s_tracks_id, 0)),
     ]:
         assert required in root_cords, required
     for bid, n in MAP_INSTANCES:
@@ -400,12 +440,14 @@ def main() -> int:
     r_reply_id = bp_alloc.take(); ids_allocated.append(r_reply_id)
     s_hub_id = bp_alloc.take(); ids_allocated.append(s_hub_id)
     tb_unmap_id = bp_alloc.take(); ids_allocated.append(tb_unmap_id)
+    r_tracks_id = bp_alloc.take(); ids_allocated.append(r_tracks_id)
 
     pm_inlet = inlet_box(pm_inlet_id, [1130.0, 23.0, 18.0, 18.0])
-    js_box = newobj(js_id, f"js {SLOT_NAME}", [920.0, 176.0, 280.0, 20.0], 6, 5, ["", "", "", "", ""])
+    js_box = newobj(js_id, f"js {SLOT_NAME}", [920.0, 176.0, 280.0, 20.0], 7, 5, ["", "", "", "", ""])
     r_reply_box = newobj(r_reply_id, f"r {S_REPLY}", [920.0, 108.0, 150.0, 20.0])
     s_hub_box = newobj(s_hub_id, f"s {S_HUB}", [920.0, 142.0, 130.0, 20.0])
     tb_unmap_box = newobj(tb_unmap_id, "t b", [920.0, 74.0, 32.0, 20.0], 1, 1, ["bang"])
+    r_tracks_box = newobj(r_tracks_id, f"r {S_TRACKS}", [1090.0, 108.0, 160.0, 20.0])
 
     # device-local refresh sender (existing box from previous fix)
     send_box = next(h["box"] for h in pm["boxes"] if h["box"]["id"] == "obj-283")
@@ -413,7 +455,7 @@ def main() -> int:
     send_box["text"] = f"s {S_REFRESH}"
 
     pm["boxes"].extend(
-        [pm_inlet, js_box, r_reply_box, s_hub_box, tb_unmap_box]
+        [pm_inlet, js_box, r_reply_box, s_hub_box, tb_unmap_box, r_tracks_box]
     )
 
     pm_boxes_by_id = {h["box"]["id"]: h["box"] for h in pm["boxes"]}
@@ -435,7 +477,7 @@ def main() -> int:
         [
             # One cord per JS inlet, left to right:
             #   0 raw getParamInfo text, 1 observer id, 2 patcher Map id,
-            #   3 unmap bang, 4 hub state, 5 slot index.
+            #   3 unmap bang, 4 hub state, 5 slot index, 6 track-list bang.
             line("obj-84", 1, js_id, 0),
             line("obj-18", 0, js_id, 1),
             line("obj-57", 0, js_id, 2),
@@ -443,6 +485,7 @@ def main() -> int:
             line(tb_unmap_id, 0, js_id, 3),
             line(r_reply_id, 0, js_id, 4),
             line(pm_inlet_id, 0, js_id, 5),
+            line(r_tracks_id, 0, js_id, 6),
             line(js_id, 1, s_hub_id, 0),
             line(js_id, 0, "obj-18", 1),
             line(js_id, 2, "obj-15", 0),
@@ -454,6 +497,7 @@ def main() -> int:
     pm_cords = cord_set(pm["lines"])
     for required in [
         ((pm_inlet_id, 0), (js_id, 5)),
+        ((r_tracks_id, 0), (js_id, 6)),
         ((r_reply_id, 0), (js_id, 4)),
         (("obj-57", 0), (js_id, 2)),
         (("obj-18", 0), (js_id, 1)),
@@ -478,6 +522,10 @@ def main() -> int:
         (("obj-282", 0), ("obj-283", 0)),
     ]:
         assert required in pm_cords, required
+
+    assert js_box["box"]["numinlets"] == 7
+    js_inlets = sorted(c[1][1] for c in pm_cords if c[1][0] == js_id)
+    assert js_inlets == [0, 1, 2, 3, 4, 5, 6], js_inlets
 
     # check inlet ordering is as intended
     pm_inlets = sorted(
@@ -546,8 +594,17 @@ def main() -> int:
         assert '"text" : "s mmmod_refresh"' not in txt
         assert '"text" : "r mmmod_hub"' not in txt
         assert '"text" : "s mmmod_hub"' not in txt
+        assert '"text" : "r mmmod_tracks"' not in txt
+        assert '"text" : "s mmmod_tracks"' not in txt
     assert f'"{S_HUB}"' in re_root_text or S_HUB in re_root_text
     assert S_HUB in re_mb_text and S_REPLY in re_mb_text and S_REFRESH in re_mb_text
+    assert S_TRACKS in re_root_text and S_TRACKS in re_mb_text
+    re_root_boxes = {h["box"]["id"]: h["box"] for h in re_root["patcher"]["boxes"]}
+    assert re_root_boxes[lp_tracks_id]["text"] == "live.path live_set"
+    assert re_root_boxes[obs_tracks_id]["text"] == "live.observer tracks"
+    assert re_root_boxes[obs_return_id]["text"] == "live.observer return_tracks"
+    assert re_root_boxes[t_tracks_id]["text"] == "t b"
+    assert re_root_boxes[s_tracks_id]["text"] == f"s {S_TRACKS}"
 
     # check top-level object ids unique in root and p Mapping/MapButton root
     top_ids = [h["box"]["id"] for h in re_root["patcher"]["boxes"]]

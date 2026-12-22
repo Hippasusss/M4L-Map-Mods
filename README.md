@@ -36,6 +36,22 @@ cp dist/MultiMapMod.amxd \
 
 Then reopen the Live Set or remove/re-add the device from Live's browser.
 
+## Track reorder handling
+
+Track reordering is handled event-driven with no polling. The root patcher
+watches the Song's `tracks` and `return_tracks` child lists via
+`live.path live_set` + `live.observer`, and broadcasts `---mmmod_tracks` to
+every slot's `p Mapping`. Each mapped slot debounces that broadcast with a
+150 ms one-shot `Task`, calls its existing `attemptResolve()` path, writes any
+relocated path back to the hub, and re-emits `id <n>` so the slot's observer /
+`live.remote~` reattach.
+
+Caveat: recovery depends on Live emitting a change notification for the
+`tracks` / `return_tracks` child list when tracks are dragged (the documented
+LOM behavior). If a specific Live version omits a notification for a gesture,
+there is deliberately no periodic-poll fallback; the existing bounded retry
+still covers targets that report as lost.
+
 ## Branches
 
 - `main` — baseline working device state

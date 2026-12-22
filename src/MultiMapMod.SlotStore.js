@@ -1,5 +1,5 @@
 autowatch = 1;
-inlets = 6;
+inlets = 7;
 outlets = 5;
 
 // Per-slot mapping resolver for MultiMapMod.
@@ -8,7 +8,8 @@ outlets = 5;
 //   state <n> <payload>   registry broadcast from the root hub
 //   mapid id <n>          freshly selected target (from patcher Map)
 //   id <n>                current/observed target (from live.observer)
-//   bang                  user pressed X / Unmap
+//   bang                  user pressed X / Unmap (or track list changed on inlet 6)
+//   tracks bang           root track-list observer broadcast (inlet 6)
 // Outputs:
 //   outlet 0: "id <n>"    target id for live.observer's right inlet
 //   outlet 1: hub commands (set / clear)
@@ -26,6 +27,7 @@ var bootTask = new Task(bootFallback, this);
 var mapTask = new Task(mapTaskTick, this);
 var obsTask = new Task(obsTaskTick, this);
 var rawTask = new Task(rawTaskTick, this);
+var trackTask = new Task(trackTaskTick, this);
 var pendingMapId = 0;
 var pendingObsId = -1;
 var pendingRaw = null;
@@ -41,9 +43,9 @@ function safeCall(name, fn, args) {
     }
 }
 
-// Six separate inlets (left to right):
+// Seven separate inlets (left to right):
 //   0 raw getParamInfo text, 1 live.observer output, 2 patcher Map output,
-//   3 unmap bang, 4 hub state, 5 slot index.
+//   3 unmap bang, 4 hub state, 5 slot index, 6 root track-list broadcast.
 function setindex(n) { safeCall("setindex", setindexImpl, [n]); }
 function state(slot, enc) { safeCall("state", stateImpl, [slot, enc]); }
 function scheduleMap(n) {
@@ -63,6 +65,14 @@ function scheduleRaw(a) {
     rawTask.cancel();
     rawTask.interval = 10;
     rawTask.repeat(1);
+}
+// Event-driven track-list change from the root observer. Debounce briefly so
+// a drag that produces several notifications results in one resolve pass.
+function scheduleTracks() {
+    if (!record) return;
+    trackTask.cancel();
+    trackTask.interval = 150;
+    trackTask.repeat(1);
 }
 function mapTaskTick() {
     if (pendingMapId > 0) {
@@ -85,6 +95,10 @@ function rawTaskTick() {
         safeCall("text", handleRawText, [a]);
     }
 }
+function trackTaskTick() {
+    if (!record) return;
+    if (attemptResolve()) cancelRetry();
+}
 function mapid() { safeCall("mapid", mapidImpl, [arrayfromargs(arguments)]); }
 function text() { scheduleRaw(arrayfromargs(arguments)); }
 function rawtext() { scheduleRaw(arrayfromargs(arguments)); }
@@ -102,7 +116,11 @@ function msg_float(n) {
 }
 function list() { safeCall("list in" + inlet, listImpl, [arrayfromargs(arguments)]); }
 function anything() { safeCall("anything in" + inlet, anythingImpl, [arrayfromargs(arguments)]); }
-function bang() { safeCall("bang", bangImpl, []); }
+function bang() {
+    if (inlet === 6) safeCall("tracks", scheduleTracks, []);
+    else safeCall("bang", bangImpl, []);
+}
+function tracks() { safeCall("tracks", scheduleTracks, []); }
 
 function setindexImpl(n) {
     slotIndex = Number(n);
@@ -172,6 +190,7 @@ function listImpl(a) {
         case 3: onUserUnmap(); break;
         case 4: dispatchStateArgs(a); break;
         case 5: dispatchIndexArgs(a); break;
+        case 6: scheduleTracks(); break;
     }
 }
 
@@ -183,6 +202,7 @@ function anythingImpl(a) {
         case 2: var n = parseIdArgs(a); if (n > 0) scheduleMap(n); break;
         case 4: dispatchStateArgs(a); break;
         case 5: dispatchIndexArgs(a); break;
+        case 6: scheduleTracks(); break;
     }
 }
 
@@ -857,5 +877,6 @@ function cancelRetry() {
 }
 
 function stopAll() {
+    trackTask.cancel();
     cancelRetry();
 }
