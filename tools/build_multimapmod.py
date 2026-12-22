@@ -1577,12 +1577,47 @@ def main() -> int:
     obj14_sources = sorted(c[0] for c in pm_cords if c[1] == ("obj-14", 0))
     assert obj14_sources == [("obj-7", 1)], obj14_sources
 
-    # MapButton X live.text is a toggle whose outlet feeds p Mapping's clear
-    # inlet. p changeButtonStates must not send raw int 0/1 to it (which makes
-    # live.text emit the value again, so a transient observer id 0 / display
-    # refresh to "Map" looks like an explicit Unmap). Only send a silent
-    # "set 1" when mapped; ignore 0 so X is never programmatically cleared or
-    # triggered except by an actual mouse click.
+    # X Unmap must be a momentary button (mode 0) that is hidden when no
+    # mapping exists and appears only while a mapping is active. A button-mode
+    # live.text emits bang on click, so convert that bang to the "0" value that
+    # p Mapping's clear inlet already understands.
+    x_button = top_box(mp, "obj-15")
+    assert x_button["maxclass"] == "live.text" and x_button.get("text") == "X"
+    assert x_button.get("mode") in (None, 1), x_button.get("mode")
+    x_button["mode"] = 0
+    assert "hidden" not in x_button, x_button.get("hidden")
+    x_button["hidden"] = 1
+    x_zero_id = bp_alloc.take(); ids_allocated.append(x_zero_id)
+    x_zero_box = newmsg(x_zero_id, "0", [300.0, 102.0, 20.0, 20.0])
+    mp["boxes"].append(x_zero_box)
+    mapping_id = mapping_box["id"]
+    mp_cords_before = cord_set(mp["lines"])
+    assert (("obj-15", 0), (mapping_id, 2)) in mp_cords_before
+    mp["lines"] = [
+        ln for ln in mp["lines"]
+        if not (
+            ln["patchline"]["source"] == ["obj-15", 0]
+            and ln["patchline"]["destination"] == [mapping_id, 2]
+        )
+    ]
+    mp["lines"].extend(
+        [
+            line("obj-15", 0, x_zero_id, 0),
+            line(x_zero_id, 0, mapping_id, 2),
+        ]
+    )
+    mp_cords_after = cord_set(mp["lines"])
+    assert (("obj-15", 0), (x_zero_id, 0)) in mp_cords_after
+    assert ((x_zero_id, 0), (mapping_id, 2)) in mp_cords_after
+    assert (("obj-15", 0), (mapping_id, 2)) not in mp_cords_after
+
+    # MapButton X live.text must not receive raw int 0/1 (which makes a
+    # toggle live.text emit the value again, so a transient observer id 0 /
+    # display refresh to "Map" looks like an explicit Unmap). Only send a
+    # silent "set 1" when mapped; ignore 0 so X is never programmatically
+    # cleared or triggered except by an actual mouse click. Also mirror the
+    # mapped/unassigned state into hidden/ignoreclick so X shows only while
+    # mapped and is unclickable when hidden.
     cbs_candidates = [
         h["box"] for h in mp["boxes"]
         if h["box"].get("text") == "p changeButtonStates" and "patcher" in h["box"]
@@ -1618,6 +1653,43 @@ def main() -> int:
     assert (("obj-17", 0), (x_sel_id, 0)) not in cbs_cords
     assert x_set_box["box"]["maxclass"] == "message"
     assert x_set_box["box"]["text"] == "set 1"
+
+    def find_cbs_msg(txt):
+        matches = [
+            h["box"] for h in cbs["boxes"]
+            if h["box"].get("maxclass") == "message" and h["box"].get("text") == txt
+        ]
+        assert len(matches) == 1, (txt, len(matches))
+        return matches[0]
+
+    active1_box = find_cbs_msg("active 1")
+    active0_box = find_cbs_msg("active 0")
+
+    def add_x_visibility(active_box, hidden_text, ignore_text, y):
+        trig_id = bp_alloc.take(); ids_allocated.append(trig_id)
+        hid_id = bp_alloc.take(); ids_allocated.append(hid_id)
+        ign_id = bp_alloc.take(); ids_allocated.append(ign_id)
+        trig_box = newobj(trig_id, "t b", [36.0, y, 30.0, 20.0])
+        hid_box = newmsg(hid_id, hidden_text, [76.0, y, 72.0, 20.0])
+        ign_box = newmsg(ign_id, ignore_text, [76.0, y + 22.0, 96.0, 20.0])
+        cbs["boxes"].extend([trig_box, hid_box, ign_box])
+        cbs["lines"].extend(
+            [
+                line(active_box["id"], 0, trig_id, 0),
+                line(trig_id, 0, hid_id, 0),
+                line(hid_id, 0, "obj-37", 0),
+                line(trig_id, 0, ign_id, 0),
+                line(ign_id, 0, "obj-37", 0),
+            ]
+        )
+        return hid_box, ign_box
+
+    hidden0_box, ignore0_box = add_x_visibility(active1_box, "hidden 0", "ignoreclick 0", 322.0)
+    hidden1_box, ignore1_box = add_x_visibility(active0_box, "hidden 1", "ignoreclick 1", 388.0)
+    cbs_cords = cord_set(cbs["lines"])
+    for tbox in (hidden0_box, ignore0_box, hidden1_box, ignore1_box):
+        assert ((tbox["box"]["id"], 0), ("obj-37", 0)) in cbs_cords
+    assert ((active1_box["id"], 0), (hidden0_box["box"]["id"], 0)) not in cbs_cords
 
     assert js_box["box"]["numinlets"] == 7
     assert js_box["box"]["numoutlets"] == 6
@@ -1840,6 +1912,10 @@ def main() -> int:
         ("activetextoncolor", DARK_TEXT),
     ):
         assert_color(re_x[key], value)
+
+    # X is a momentary button (mode 0), hidden on first load until mapped.
+    assert re_x.get("mode") == 0, re_x.get("mode")
+    assert re_x.get("hidden") == 1, re_x.get("hidden")
 
     # Map button: unmapped "Map" label is yellow on dark/transparent; mapped
     # state is yellow button with black label (set by runtime messages).

@@ -79,15 +79,18 @@ natively persistent remote target when a track is dragged. Only the explicit
 user Unmap/X path (`obj-14`, driven solely by `p Mapping`'s clear inlet) sends
 `id 0` to `live.remote~` to clear the target and its native persistence.
 
-The X Unmap button is a toggle `live.text`. Its outlet feeds `p Mapping`'s
-clear inlet directly, and `p changeButtonStates` also mirrors the mapped state
-back onto that button. Sending raw `0`/`1` into `live.text` makes it emit the
-value again, so a transient observer `id 0` (which resets the display to
-`Map`) or any UI refresh could feed `0` back into the clear inlet and look
-like an explicit Unmap, clearing the hub record and `live.remote~` during a
-track reorder. `p changeButtonStates` now only sends X a silent `set 1` when
-mapped and ignores 0, so X is never programmatically cleared or made to emit;
-only an actual mouse click on X can clear the mapping.
+The X Unmap button is a momentary (button-mode) `live.text` that starts hidden
+and is shown only while a mapping exists. `p changeButtonStates` mirrors the
+mapped state onto it: mapped sends `hidden 0` / `ignoreclick 0` / `active 1`
+plus the silent `set 1`; unassigned sends `hidden 1` / `ignoreclick 1` /
+`active 0`, so after one click X disappears and cannot be clicked again until
+another mapping is made. Its click (a bang in button mode) goes through a `0`
+message box into `p Mapping`'s clear inlet, which clears the hub record and
+`live.remote~`. Sending raw `0`/`1` into a toggle `live.text` would make it
+emit the value again, so a transient observer `id 0` (which resets the display
+to `Map`) or any UI refresh could look like an explicit Unmap; keeping X in
+button mode and only sending it silent `set`/visibility messages prevents
+programmatic clears.
 
 Caveat: relocating stored paths/labels still depends on Live emitting a change
 notification for the `tracks` / `return_tracks` child list or selected track
