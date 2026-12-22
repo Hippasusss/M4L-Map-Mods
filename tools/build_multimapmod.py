@@ -23,6 +23,20 @@ Changes vs the current working device:
     transient observer id 0 or UI refresh cannot programmatically make X
     output 0 into p Mapping's clear inlet and spuriously unmap the slot;
     only a real X click clears it
+  * user positioning/layout edits preserved: Input dial height 48, deleted
+    background panel (obj-6), black mapping panel moved/resized behind the map
+    buttons (rounded 18, dynamic LCD Background fill), hidden cover bpatcher
+  * colour scheme: main background rgb(54, 54, 54) (#363636), black dark
+    panels/canvases, yellow Map buttons (Live 12 Envelope Follower / LFO
+    mapping accent #FFB532) with yellow "Map" label text when unmapped and
+    black label text on yellow when mapped, and the native cyan EF/LFO
+    control accent for the input dial and curve numboxes (styling only; no
+    boxes, cords, labels or JS behaviour are added, removed or rewired)
+  * runtime theme colours are scoped and sent as individual valid Max colour
+    messages: only the MapButton bpatcher's Map/X and Min/Max controls use the
+    Live dynamic "LCD Text / Icon" yellow (with static yellow fallback); root
+    controls keep neutral text and blue Variant accents so their labels do not
+    turn yellow
 """
 
 from __future__ import annotations
@@ -52,6 +66,7 @@ S_REPLY = "---mmmod_hub_reply"
 S_REFRESH = "---mmmod_refresh"
 S_TRACKS = "---mmmod_tracks"
 MAX_EPOCH_OFFSET = 2082844800
+MAX_LAYOUT_PATH = BASE.parent / "Recolour.max-layout.json"
 
 MAP_INSTANCES = [
     ("obj-16", 1),
@@ -63,6 +78,62 @@ MAP_INSTANCES = [
     ("obj-12", 7),
     ("obj-13", 8),
 ]
+
+# =============================================================================
+# Native palette (sampled from factory Envelope Follower / LFO / mapping UI)
+# =============================================================================
+# Legacy muted grey in the base snapshot (#48494C, Envelope Follower).
+BASE_BG = [0.282745, 0.287843, 0.298039, 1.0]
+# Main device background: rgb(54, 54, 54) (#363636), per user request.
+ROOT_BG = [0.211765, 0.211765, 0.211765, 1.0]
+# Darker panels / patch canvases: black, per explicit user request.
+BLACK = [0.094118, 0.094118, 0.094118, 1.0]  # rgb(24,24,24)
+BLACK_20 = [0.094118, 0.094118, 0.094118, 0.2]  # live.dial panelcolor
+# Yellow Map accent from the Live 12 factory mapping UI used by Envelope
+# Follower/LFO: liveui.map.maxpat + media/multimap-*.svg (#FFB532).
+YELLOW = [0.956863, 0.694118, 0.4, 1.0]  # rgb(244,177,102)
+YELLOW_BORDER = [0.956863, 0.694118, 0.4, 1.0]  # rgb(244,177,102)
+# Native EF/LFO control accent (dial / curve numboxes), intentionally kept.
+CYAN_OLD = [0.278431, 0.839216, 1.0, 1.0]  # legacy #47D6FF
+CYAN = [0.345098, 0.752941, 0.823529, 1.0]  # rgb(88,192,210)
+# Neutral transparent (replaces legacy blue/grey-tinted alpha-0 colours).
+CLEAR = [0.0, 0.0, 0.0, 0.0]
+# Native EF/LFO live.* text/border opacity levels.
+WHITE_60 = [1.0, 1.0, 1.0, 0.6]
+WHITE_40 = [1.0, 1.0, 1.0, 0.4]
+WHITE_30 = [1.0, 1.0, 1.0, 0.3]
+WHITE_20 = [1.0, 1.0, 1.0, 0.2]
+DARK_TEXT = [0.0, 0.0, 0.0, 1.0]  # text on yellow (EF Map label)
+MUTED_GREY = [0.556863, 0.556863, 0.556863, 1.0]  # native numbox tricolor2
+NEEDLE_GREY = [0.321569, 0.321569, 0.321569, 0.6]  # LFO dial needle
+YELLOW_GRADIENT = [0.956863, 0.694118, 0.4, 0.4]
+YELLOW_CORD = [0.956863, 0.694118, 0.4, 0.9]
+CYAN_CORD = [0.345098, 0.752941, 0.823529, 0.9]
+LIVE_OBJ_YELLOW = [0.984314, 0.819608, 0.05098, 1.0]  # Max live.* box tint
+
+# Native colour-message payloads (Max message boxes take space-separated floats).
+MSG_YELLOW_1 = "0.956863 0.694118 0.4 1."
+MSG_YELLOW_05 = "0.956863 0.694118 0.4 0.5"
+MSG_YELLOW_0 = "0.956863 0.694118 0.4 0."
+MSG_BLACK = "0. 0. 0. 1."
+MSG_CLEAR = "0. 0. 0. 0."
+MSG_ROOT_BG = "0.211765 0.211765 0.211765 1"
+# Native Live UI panel fallback for dynamic theme color "LCD Background"
+# (same static value used by liveui.multimap.maxpat's panel).
+LCD_BG_FALLBACK = [0.156862745098039, 0.156862745098039, 0.156862745098039, 1.0]
+
+# User layout edits (from the user's saved Presets copy of the Recolour device).
+USER_DIAL_PATCHING_RECT = [38.155518, 395.531006, 44.0, 48.0]
+USER_DIAL_PRESENTATION_RECT = [6.7415735721588135, 57.310444339317314, 44.0, 48.0]
+# Latest user layout (saved Presets copy): grey background panel obj-6 deleted,
+# black panel obj-7 moved/resized behind the map buttons and rounded to 18.
+USER_BLACK_PANEL_PRESENTATION_RECT = [
+    58.97435545921326,
+    4.102563858032227,
+    234.35896039009094,
+    163.076913356781,
+]
+USER_BLACK_PANEL_ROUNDED = 18
 
 
 def sha256(b: bytes) -> str:
@@ -222,6 +293,10 @@ def newmsg(bid, text, rect, numinlets=2):
     }
 
 
+def msgbx(bid, text, rect):
+    return newmsg(bid, text, rect, 2)
+
+
 def inlet_box(bid, rect):
     return {
         "box": {
@@ -267,6 +342,844 @@ def find_p_mapping(mb_patcher):
     walk(mb_patcher, "")
     assert len(matches) == 1, len(matches)
     return matches[0]
+
+
+# =============================================================================
+# Native palette helpers
+# =============================================================================
+def assert_color(actual, expected, tol=1e-5):
+    assert isinstance(actual, list) and len(actual) == 4, (actual, expected)
+    assert all(isinstance(v, (int, float)) for v in actual), (actual, expected)
+    assert all(abs(a - b) <= tol for a, b in zip(actual, expected)), (actual, expected)
+
+
+def set_color(box, key, value, old=None):
+    if old is not None:
+        assert_color(box.get(key), old)
+    box[key] = list(value)
+
+
+def set_msg(box, old, new=None):
+    assert box.get("maxclass") == "message", box
+    assert box.get("text") == old, (box.get("id"), box.get("text"), old)
+    if new is not None:
+        box["text"] = new
+
+
+def top_box(patcher, bid):
+    matches = [h["box"] for h in patcher.get("boxes", []) if h["box"].get("id") == bid]
+    assert len(matches) == 1, (bid, len(matches))
+    return matches[0]
+
+
+def find_box_by_text(patcher, text):
+    matches = []
+
+    def walk(p):
+        for h in p.get("boxes", []):
+            box = h["box"]
+            if box.get("text") == text:
+                matches.append(box)
+            if "patcher" in box:
+                walk(box["patcher"])
+
+    walk(patcher)
+    assert len(matches) == 1, (text, len(matches))
+    return matches[0]
+
+
+def patcher_stats(patcher):
+    boxes = 0
+    lines = 0
+
+    def walk(p):
+        nonlocal boxes, lines
+        boxes += len(p.get("boxes", []))
+        lines += len(p.get("lines", []))
+        for holder in p.get("boxes", []):
+            box = holder["box"]
+            if "patcher" in box:
+                walk(box["patcher"])
+
+    walk(patcher)
+    return boxes, lines
+
+
+def iter_boxes(patcher, trail=""):
+    for holder in patcher.get("boxes", []):
+        box = holder["box"]
+        tr = trail + "/" + box.get("id", "?")
+        yield tr, box
+        if "patcher" in box:
+            yield from iter_boxes(box["patcher"], tr)
+
+
+def recolour_comments(patcher):
+    """Give every comment an explicit readable white-60 colour on the dark UI."""
+    for _, box in iter_boxes(patcher):
+        if box.get("maxclass") == "comment":
+            box["textcolor"] = list(WHITE_60)
+
+
+def blacken_nested_patchers(patcher):
+    """Paint every nested (subpatcher / bpatcher) patch canvas black."""
+    for _, box in iter_boxes(patcher):
+        if "patcher" in box:
+            box["patcher"]["bgcolor"] = list(BLACK)
+
+
+def apply_user_layout(rp):
+    """Preserve the user's positioning/layout edits from their saved copy."""
+    dial = top_box(rp, "obj-4")
+    assert dial["maxclass"] == "live.dial" and dial.get("varname") == "Input"
+    assert dial["patching_rect"] == [38.155518, 395.531006, 44.0, 47.0], dial["patching_rect"]
+    assert dial["presentation_rect"] == [12.730865, 61.759369, 44.0, 47.0], dial["presentation_rect"]
+    dial["patching_rect"] = list(USER_DIAL_PATCHING_RECT)
+    dial["presentation_rect"] = list(USER_DIAL_PRESENTATION_RECT)
+
+    # User deleted the grey background panel obj-6; remove it entirely so it
+    # never renders or gets rewired by later colour-message passes.
+    rp["boxes"] = [h for h in rp["boxes"] if h["box"]["id"] != "obj-6"]
+    assert all(h["box"]["id"] != "obj-6" for h in rp["boxes"])
+
+    panel = top_box(rp, "obj-7")
+    assert panel["maxclass"] == "panel"
+    assert panel["patching_rect"] == [985.597168, 578.400024, 276.0, 162.0], panel["patching_rect"]
+    assert panel["presentation_rect"] == [69.0, 4.0, 114.0, 163.0], panel["presentation_rect"]
+    assert panel.get("rounded") == 10, panel.get("rounded")
+    panel["presentation_rect"] = list(USER_BLACK_PANEL_PRESENTATION_RECT)
+    panel["rounded"] = USER_BLACK_PANEL_ROUNDED
+
+    cover = top_box(rp, "obj-80")
+    assert cover["maxclass"] == "bpatcher" and cover.get("varname") == "cover"
+    assert "hidden" not in cover, cover.get("hidden")
+    cover["hidden"] = 1
+
+
+def recolour_root(rp):
+    """Apply the rgb(54,54,54) / black / yellow (EF/LFO) palette to the root patcher."""
+    stats_before = patcher_stats(rp)
+
+    assert_color(rp.get("bgcolor"), BASE_BG)
+    rp["bgcolor"] = list(ROOT_BG)
+
+    # User layout: grey background panel obj-6 is deleted; the remaining black
+    # panel (obj-7) sits behind the map buttons with a dynamic LCD Background
+    # fill matching the user's saved copy.
+    assert all(h["box"]["id"] != "obj-6" for h in rp["boxes"])
+    panel = top_box(rp, "obj-7")
+    assert panel["maxclass"] == "panel"
+    assert_color(panel.get("bgcolor"), [0.094118, 0.117647, 0.137255, 1.0])
+    # Use the native Live panel dynamic-color binding (as in liveui.multimap):
+    # the panel's fill attribute is bgfillcolor, bound to Max/Live's dynamic
+    # LCD Background theme color, with a non-black LCD Background fallback.
+    panel["bgcolor"] = list(LCD_BG_FALLBACK)
+    panel["saved_attribute_attributes"] = {
+        "bgfillcolor": {"expression": "themecolor.live_lcd_bg"},
+    }
+    set_color(
+        panel,
+        "bordercolor",
+        CLEAR,
+        old=[0.0, 0.019608, 0.078431, 0.0],
+    )
+
+    # Cover/tab subpatcher panels: black strips + muted-grey accent strip.
+    cover = top_box(rp, "obj-80")
+    assert cover["maxclass"] == "bpatcher" and "patcher" in cover
+    cover_p = cover["patcher"]
+    p = top_box(cover_p, "obj-1")
+    set_color(p, "bgcolor", BLACK, old=[0.094118, 0.117647, 0.137255, 1.0])
+    set_color(p, "bordercolor", CLEAR, old=[0.0, 0.019608, 0.078431, 0.0])
+    p = top_box(cover_p, "obj-53")
+    set_color(p, "bgcolor", BLACK, old=[0.094118, 0.117647, 0.137255, 1.0])
+    set_color(p, "bordercolor", CLEAR, old=[0.0, 0.019608, 0.078431, 0.0])
+    p = top_box(cover_p, "obj-63")
+    set_color(p, "bgcolor", ROOT_BG, old=BASE_BG)
+    set_color(p, "bordercolor", CLEAR, old=[0.0, 0.019608, 0.078431, 0.0])
+
+    # Bypass row labels: transparent chips, white text, yellow active accent.
+    bypass = [
+        h["box"]
+        for h in rp["boxes"]
+        if h["box"].get("maxclass") == "live.text"
+        and h["box"].get("varname", "").startswith("Bypass ")
+    ]
+    assert len(bypass) == 8, len(bypass)
+    for box in bypass:
+        for key in (
+            "activebgcolor",
+            "activebgoncolor",
+            "bgcolor",
+            "bgoncolor",
+            "bordercolor",
+            "focusbordercolor",
+        ):
+            set_color(box, key, CLEAR, old=[0.6, 0.6, 0.6, 0.0])
+        assert any(
+            all(abs(a - b) <= 1e-5 for a, b in zip(box["textcolor"], expected))
+            for expected in ([1.0, 1.0, 1.0, 0.5], [1.0, 1.0, 1.0, 0.501961])
+        ), box["textcolor"]
+        set_color(box, "textcolor", WHITE_60)
+        set_color(box, "activetextcolor", WHITE_60, old=[1.0, 1.0, 1.0, 0.5])
+        set_color(box, "activetextoncolor", YELLOW, old=CYAN_OLD)
+
+    # Row state toggles: translucent white off, yellow on/active accent.
+    toggles = [h["box"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.toggle"]
+    assert len(toggles) == 8, len(toggles)
+    for box in toggles:
+        set_color(box, "bgcolor", WHITE_30, old=[1.0, 1.0, 1.0, 0.301961])
+        set_color(box, "bgoncolor", WHITE_30, old=[1.0, 1.0, 1.0, 0.301961])
+        set_color(box, "activebgcolor", WHITE_30, old=[1.0, 1.0, 1.0, 0.3])
+        set_color(box, "activebgoncolor", YELLOW, old=CYAN_OLD)
+        set_color(
+            box,
+            "bordercolor",
+            CLEAR,
+            old=[0.196078, 0.196078, 0.196078, 0.0],
+        )
+        set_color(box, "focusbordercolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
+
+    # Curve numboxes: native EF/LFO white borders/text, cyan active track.
+    curve_numboxes = [
+        h["box"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.numbox"
+    ]
+    assert len(curve_numboxes) == 8, len(curve_numboxes)
+    for box in curve_numboxes:
+        assert box.get("varname", "").startswith("Curve"), box.get("varname")
+        set_color(box, "activebgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
+        set_color(box, "activetricolor", CYAN, old=MUTED_GREY)
+        set_color(box, "activetricolor2", CYAN, old=CYAN_OLD)
+        set_color(box, "activeslidercolor", CYAN, old=CYAN_OLD)
+        set_color(box, "tricolor2", MUTED_GREY, old=MUTED_GREY)
+        set_color(
+            box,
+            "bordercolor",
+            WHITE_20,
+            old=[0.270588, 0.290196, 0.309804, 1.0],
+        )
+        set_color(
+            box,
+            "focusbordercolor",
+            WHITE_20,
+            old=[0.27451, 0.294118, 0.309804, 1.0],
+        )
+        set_color(box, "textcolor", WHITE_60, old=[1.0, 1.0, 1.0, 0.5])
+
+    # Input dial: native EF/LFO cyan active arc, LFO needle grey, white 0.6 label.
+    dial = top_box(rp, "obj-4")
+    assert dial["maxclass"] == "live.dial" and dial.get("varname") == "Input"
+    set_color(dial, "activedialcolor", CYAN, old=CYAN_OLD)
+    set_color(dial, "activeneedlecolor", WHITE_40, old=WHITE_40)
+    set_color(dial, "needlecolor", NEEDLE_GREY, old=[0.4, 0.4, 0.4, 0.6])
+    set_color(dial, "bordercolor", WHITE_20, old=WHITE_20)
+    set_color(dial, "focusbordercolor", WHITE_20, old=WHITE_20)
+    set_color(dial, "textcolor", WHITE_60, old=WHITE_60)
+    set_color(dial, "panelcolor", BLACK_20, old=[0.0, 0.0, 0.0, 0.2])
+    set_color(dial, "tricolor", CYAN, old=CYAN_OLD)
+    set_color(dial, "tribordercolor", CYAN, old=CYAN_OLD)
+
+    # Column headers: native EF/LFO white 0.6 text.
+    for h in rp["boxes"]:
+        box = h["box"]
+        if box.get("maxclass") == "comment" and box.get("text") in (
+            "Curve",
+            "Max",
+            "Min",
+            "Parameter",
+        ):
+            assert any(
+                all(abs(a - b) <= 1e-5 for a, b in zip(box["textcolor"], expected))
+                for expected in (WHITE_60, [1.0, 1.0, 1.0, 0.5], [1.0, 1.0, 1.0, 0.501961])
+            ), box["textcolor"]
+
+    # Tab Open/Closed button: neutral transparent chrome, white idle text,
+    # yellow active text on black.
+    tab = top_box(rp, "obj-56")
+    assert tab.get("maxclass") == "live.text" and tab.get("varname") == "Tab Open[1]"
+    set_color(
+        tab,
+        "bgcolor",
+        CLEAR,
+        old=[0.572549, 0.615686, 0.658824, 0.0],
+    )
+    set_color(
+        tab,
+        "bgoncolor",
+        CLEAR,
+        old=[0.815686, 0.847059, 0.886275, 0.0],
+    )
+    set_color(tab, "activebgcolor", CLEAR, old=[1.0, 1.0, 1.0, 0.0])
+    set_color(tab, "activebgoncolor", CLEAR, old=[1.0, 1.0, 1.0, 0.0])
+    set_color(tab, "bordercolor", CLEAR, old=[1.0, 1.0, 1.0, 0.0])
+    set_color(tab, "focusbordercolor", CLEAR, old=[1.0, 1.0, 1.0, 0.0])
+    set_color(tab, "textcolor", WHITE_60, old=MUTED_GREY)
+    set_color(tab, "activetextcolor", YELLOW, old=CYAN_OLD)
+    set_color(
+        tab,
+        "activetextoncolor",
+        YELLOW,
+        old=[0.094118, 0.117647, 0.137255, 1.0],
+    )
+
+    # Patching-view gradient on message box obj-181: yellow -> black.
+    grad = top_box(rp, "obj-181")
+    assert grad.get("maxclass") == "message" and grad.get("text") == "322"
+    set_color(grad, "bgcolor", YELLOW_GRADIENT, old=[1.0, 1.0, 1.0, 0.4])
+    set_color(
+        grad,
+        "bgcolor2",
+        BLACK,
+        old=[0.290196, 0.309804, 0.301961, 1.0],
+    )
+    set_color(
+        grad,
+        "bgfillcolor_color",
+        BLACK,
+        old=[0.290196, 0.309804, 0.301961, 1.0],
+    )
+    set_color(
+        grad,
+        "bgfillcolor_color1",
+        YELLOW_GRADIENT,
+        old=[1.0, 1.0, 1.0, 0.4],
+    )
+    set_color(
+        grad,
+        "bgfillcolor_color2",
+        BLACK,
+        old=[0.290196, 0.309804, 0.301961, 1.0],
+    )
+
+    # Fallback background tint used by the "colorize background" cover logic.
+    # Together with live.colors' surface_bg through vexpr (*0.35 + *0.65), a
+    # fallback of rgb(54,54,54) keeps the effective device background at
+    # rgb(54,54,54) in Live instead of darkening it toward black.
+    set_msg(
+        top_box(rp, "obj-9"),
+        "0.137255 0.145098 0.160784 1",
+        MSG_ROOT_BG,
+    )
+
+    # Patching-view comments: assert legacy colours then set all to white 0.6.
+    assert_color(top_box(rp, "obj-25").get("textcolor"), [0.3, 0.34, 0.4, 1.0])
+    assert "textcolor" not in top_box(rp, "obj-23")
+    for _, box in iter_boxes(rp):
+        if box.get("maxclass") == "comment" and "textcolor" not in box:
+            pass  # nested annotation comments get an explicit readable colour
+    recolour_comments(rp)
+
+    # Every nested patch canvas (cover, p looks, p curve, p scale) is black.
+    blacken_nested_patchers(rp)
+
+    assert patcher_stats(rp) == stats_before
+
+
+def recolour_mapbutton(mp):
+    """Apply the muted-grey / black / yellow palette to the MapButton patcher."""
+    stats_before = patcher_stats(mp)
+
+    # MapButton editor canvas: black (deeper background).
+    assert_color(mp.get("bgcolor"), [0.572549, 0.615686, 0.658824, 1.0])
+    mp["bgcolor"] = list(BLACK)
+
+    # X (unmap) button: yellow outline/glyph on transparent dark; yellow fill
+    # with black glyph when on (matches the EF/LFO unmap button treatment).
+    x_btn = top_box(mp, "obj-15")
+    assert x_btn["maxclass"] == "live.text" and x_btn.get("text") == "X"
+    set_color(x_btn, "activebgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
+    set_color(x_btn, "activebgoncolor", YELLOW, old=CYAN_OLD)
+    set_color(
+        x_btn, "activetextcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.501961]
+    )
+    set_color(
+        x_btn,
+        "activetextoncolor",
+        DARK_TEXT,
+        old=[0.094118, 0.117647, 0.137255, 1.0],
+    )
+    set_color(x_btn, "bgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
+    set_color(x_btn, "bgoncolor", YELLOW, old=[0.27, 0.29, 0.31, 1.0])
+    set_color(x_btn, "bordercolor", YELLOW, old=[0.27, 0.29, 0.31, 1.0])
+    set_color(
+        x_btn,
+        "focusbordercolor",
+        YELLOW,
+        old=[0.27451, 0.294118, 0.309804, 1.0],
+    )
+    set_color(x_btn, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
+
+    # Map button: unmapped "Map" label is yellow on the dark/transparent
+    # button; when mapped the runtime switches to a yellow button with black
+    # label text. The on-state keeps black text readable on the yellow pulse.
+    map_btn = top_box(mp, "obj-19")
+    assert map_btn["maxclass"] == "live.text" and map_btn.get("text") == "Map"
+    set_color(map_btn, "activebgcolor", CLEAR, old=[0.28, 0.84, 1.0, 0.0])
+    set_color(map_btn, "activebgoncolor", YELLOW, old=[0.28, 0.84, 1.0, 1.0])
+    set_color(
+        map_btn, "activetextcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5]
+    )
+    set_color(map_btn, "bgcolor", CLEAR, old=[0.27, 0.29, 0.31, 1.0])
+    set_color(map_btn, "bgoncolor", CLEAR, old=[0.27, 0.29, 0.31, 1.0])
+    set_color(map_btn, "bordercolor", YELLOW, old=[0.27, 0.29, 0.31, 1.0])
+    set_color(
+        map_btn, "focusbordercolor", YELLOW, old=[1.0, 1.0, 1.0, 0.2]
+    )
+    set_color(map_btn, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
+    map_btn["activetextoncolor"] = list(DARK_TEXT)
+
+    # Min/Max live.numboxes: yellow mapping accent, readable on black.
+    for bid in ("obj-20", "obj-26"):
+        box = top_box(mp, bid)
+        assert box["maxclass"] == "live.numbox"
+        set_color(box, "activebgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
+        set_color(box, "activetricolor", YELLOW, old=CYAN_OLD)
+        set_color(box, "activetricolor2", YELLOW, old=CYAN_OLD)
+        set_color(
+            box,
+            "bordercolor",
+            YELLOW,
+            old=[0.27451, 0.294118, 0.309804, 1.0],
+        )
+        set_color(
+            box, "focusbordercolor", YELLOW, old=[1.0, 1.0, 1.0, 0.2]
+        )
+        set_color(box, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
+        set_color(box, "tricolor2", YELLOW, old=MUTED_GREY)
+
+    # Patching-view MapButton root comments: assert legacy grey then recolour.
+    for bid in ("obj-14", "obj-16", "obj-17"):
+        assert_color(
+            top_box(mp, bid).get("textcolor"),
+            [0.65098, 0.666667, 0.662745, 1.0],
+        )
+
+    # Native patch-cord accents in p Mapping: yellow + native cyan.
+    def recolour_lines(patcher):
+        for line_holder in patcher.get("lines", []):
+            pl = line_holder["patchline"]
+            if "color" not in pl:
+                continue
+            if pl["color"] == [0.784314, 0.145098, 0.023529, 0.9]:
+                pl["color"] = list(YELLOW_CORD)
+            elif pl["color"] == [0.32549, 0.345098, 0.372549, 0.9]:
+                pl["color"] = list(CYAN_CORD)
+            else:
+                raise AssertionError(("unexpected cord colour", pl["color"]))
+        for h in patcher.get("boxes", []):
+            if "patcher" in h["box"]:
+                recolour_lines(h["box"]["patcher"])
+
+    recolour_lines(mp)
+
+    # p mapped: idle "Map" label is yellow; mapped label is black on yellow.
+    mapped = find_box_by_text(mp, "p mapped")["patcher"]
+    set_msg(
+        top_box(mapped, "obj-4"),
+        "activetextcolor 0.28 0.84 1. 1.",
+        f"activetextcolor {MSG_YELLOW_1}",
+    )
+    set_msg(
+        top_box(mapped, "obj-3"),
+        "activetextcolor 1. 1. 1. 0.5",
+        f"activetextcolor {MSG_BLACK}",
+    )
+
+    # p inactive: outlet obj-2 (x=154) -> Map button; outlet obj-30 (x=50) -> X.
+    # Map button keeps its yellow text on a transparent/dark body when inactive.
+    inactive = find_box_by_text(mp, "p inactive")["patcher"]
+    set_msg(
+        top_box(inactive, "obj-4"),
+        "bgoncolor 0.27 0.29 0.31 1.",
+        f"bgoncolor {MSG_YELLOW_1}",
+    )
+    set_msg(
+        top_box(inactive, "obj-5"),
+        "bgcolor 0.27 0.29 0.31 1.",
+        f"bgcolor {MSG_CLEAR}",
+    )
+    set_msg(
+        top_box(inactive, "obj-6"),
+        "textcolor 1. 1. 1. 0.5",
+        f"textcolor {MSG_YELLOW_1}",
+    )
+    set_msg(
+        top_box(inactive, "obj-23"),
+        "bgoncolor 0.27 0.29 0.31 1.",
+        f"bgoncolor {MSG_CLEAR}",
+    )
+    set_msg(
+        top_box(inactive, "obj-24"),
+        "bgcolor 0.27 0.29 0.31 1.",
+        f"bgcolor {MSG_CLEAR}",
+    )
+    set_msg(
+        top_box(inactive, "obj-25"),
+        "bordercolor 0.27 0.29 0.31 1.",
+        f"bordercolor {MSG_YELLOW_1}",
+    )
+
+    # p color: yellow active-bgon intensity pulse (0.5 <-> 1.0), EF-style.
+    colour_p = find_box_by_text(mp, "p color")["patcher"]
+    set_msg(
+        top_box(colour_p, "obj-9"),
+        "activebgoncolor 0.28 0.84 1. 0.5",
+        f"activebgoncolor {MSG_YELLOW_05}",
+    )
+    set_msg(
+        top_box(colour_p, "obj-2"),
+        "activebgoncolor 0.28 0.84 1. 1.",
+        f"activebgoncolor {MSG_YELLOW_1}",
+    )
+
+    # p changeButtonStates: yellow numbox text, X colors, Map black/yellow.
+    states = find_box_by_text(mp, "p changeButtonStates")["patcher"]
+    for bid in ("obj-22", "obj-14", "obj-23"):
+        set_msg(
+            top_box(states, bid),
+            "textcolor 1. 1. 1. 0.5",
+            f"textcolor {MSG_YELLOW_1}",
+        )
+    set_msg(
+        top_box(states, "obj-7"),
+        "textcolor 0.28 0.84 1. 1.",
+        f"textcolor {MSG_YELLOW_1}",
+    )
+    set_msg(
+        top_box(states, "obj-24"),
+        "bgcolor 0. 0. 0. 0.",
+        f"bgcolor {MSG_CLEAR}",
+    )
+    set_msg(
+        top_box(states, "obj-21"),
+        "bgoncolor 0.27 0.29 0.31 1.",
+        f"bgoncolor {MSG_YELLOW_1}",
+    )
+    set_msg(
+        top_box(states, "obj-20"),
+        "activetextcolor 1. 1. 1. 0.5",
+        f"activetextcolor {MSG_YELLOW_1}",
+    )
+    set_msg(
+        top_box(states, "obj-15"),
+        "activebgoncolor 0.28 0.84 1. 1.",
+        f"activebgoncolor {MSG_YELLOW_1}",
+    )
+
+    # p Mapping: mapped/unmapped Map button colors (yellow/black; no cyan).
+    mapping = find_box_by_text(mp, "p Mapping")["patcher"]
+    set_msg(
+        top_box(mapping, "obj-60"),
+        "activebgcolor 0.28 0.84 1. 0.",
+        f"activebgcolor {MSG_YELLOW_0}",
+    )
+    set_msg(
+        top_box(mapping, "obj-59"),
+        "activebgcolor 0.28 0.84 1. 1.",
+        f"activebgcolor {MSG_YELLOW_1}",
+    )
+    set_msg(
+        top_box(mapping, "obj-48"),
+        "bordercolor 0.28 0.84 1. 1.",
+        f"bordercolor {MSG_YELLOW_1}",
+    )
+    set_msg(
+        top_box(mapping, "obj-46"),
+        "bordercolor 0.27 0.29 0.31 1.",
+        f"bordercolor {MSG_YELLOW_1}",
+    )
+    set_msg(
+        top_box(mapping, "obj-43"),
+        "activetextcolor 0.09 0.12 0.14 1.",
+        f"activetextcolor {MSG_BLACK}",
+    )
+    set_msg(
+        top_box(mapping, "obj-42"),
+        "activetextcolor 1. 1. 1. 0.5",
+        f"activetextcolor {MSG_YELLOW_1}",
+    )
+
+    # Range~ patching-view gradient message: yellow -> black.
+    rangep = find_box_by_text(mp, "patcher Range~")["patcher"]
+    grad = top_box(rangep, "obj-27")
+    assert grad.get("maxclass") == "message" and grad.get("text") == "0.614173"
+    set_color(
+        grad, "bgcolor", YELLOW, old=[0.784314, 0.145098, 0.023529, 1.0]
+    )
+    set_color(
+        grad,
+        "bgcolor2",
+        BLACK,
+        old=[0.290196, 0.309804, 0.301961, 1.0],
+    )
+    set_color(
+        grad,
+        "bgfillcolor_color",
+        BLACK,
+        old=[0.290196, 0.309804, 0.301961, 1.0],
+    )
+    set_color(
+        grad,
+        "bgfillcolor_color1",
+        YELLOW,
+        old=[0.784314, 0.145098, 0.023529, 1.0],
+    )
+    set_color(
+        grad,
+        "bgfillcolor_color2",
+        BLACK,
+        old=[0.290196, 0.309804, 0.301961, 1.0],
+    )
+
+    # Every nested MapButton patch canvas is black and comments are white 0.6.
+    blacken_nested_patchers(mp)
+    recolour_comments(mp)
+
+    assert patcher_stats(mp) == stats_before
+
+
+# =============================================================================
+# Dynamic Live theme colours (same mechanism as Envelope Follower / liveui.map)
+# =============================================================================
+DYN_YELLOW = '"LCD Text / Icon"'
+DYN_BLUE = '"LCD Text / Icon Variant"'
+DYN_DARK = '"LCD Background"'
+DYN_DEVICE_BG = '"Device Background"'
+DYN_TEXT = '"Text / Icon"'
+DYN_INACTIVE = '"LCD Text / Icon (Inactive)"'
+
+
+def _id_taker(patcher):
+    nums = []
+    def walk(p):
+        for h in p.get("boxes", []):
+            b = h["box"]
+            m = re.match(r"obj-(\d+)$", b.get("id", ""))
+            if m:
+                nums.append(int(m.group(1)))
+            if "patcher" in b:
+                walk(b["patcher"])
+    walk(patcher)
+    n = [max(nums + [0]) + 1]
+    def take():
+        v = f"obj-{n[0]}"
+        n[0] += 1
+        return v
+    return take
+
+
+def apply_theme_dynamic_root(rp):
+    """Send named Live dynamic colors at runtime so every control follows the
+    current Live theme exactly like Envelope Follower's liveui.map button."""
+    take = _id_taker(rp)
+    lb = take()
+    rp["boxes"].append(newobj(lb, "loadbang", [960.0, 80.0, 70.0, 20.0]))
+
+    def add_msg(text, targets, y):
+        # One message box per attribute: semicolons in a Max message box send
+        # to named objects (e.g. "bordercolor: no such object") instead of
+        # continuing a colour list, so keep every message a single valid msg.
+        parts = [part.strip() for part in text.split(";") if part.strip()]
+        assert parts
+        for idx, part in enumerate(parts):
+            mid = take()
+            rp["boxes"].append(msgbx(mid, part, [1030.0, y + idx * 22.0, 420.0, 20.0]))
+            rp["lines"].append(line(lb, 0, mid, 0))
+            for t in targets:
+                rp["lines"].append(line(mid, 0, t, 0))
+
+    bypass = [h["box"]["id"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.text" and h["box"].get("varname", "").startswith("Bypass ")]
+    toggles = [h["box"]["id"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.toggle"]
+    curves = [h["box"]["id"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.numbox"]
+    assert len(bypass) == 8 and len(toggles) == 8 and len(curves) == 8
+    add_msg(
+        'bgcolor "LCD Background"; bgoncolor "LCD Background"; activebgcolor "LCD Background"; '
+        'activebgoncolor "LCD Background"; bordercolor "LCD Background"; focusbordercolor "LCD Text / Icon"; '
+        'textcolor "Text / Icon"; activetextcolor "Text / Icon"; activetextoncolor "LCD Text / Icon"',
+        bypass, 116,
+    )
+    add_msg(
+        'bgcolor "LCD Background"; bgoncolor "LCD Background"; activebgcolor "LCD Text / Icon"; '
+        'activebgoncolor "LCD Text / Icon"; bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon"',
+        toggles, 150,
+    )
+    add_msg(
+        'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon Variant"; '
+        'activetricolor "LCD Text / Icon Variant"; activetricolor2 "LCD Text / Icon Variant"; '
+        'activeslidercolor "LCD Text / Icon Variant"; tricolor2 "Text / Icon"; '
+        'bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon Variant"',
+        curves, 184,
+    )
+    add_msg(
+        'textcolor "Text / Icon"; activedialcolor "LCD Text / Icon Variant"; '
+        'activeneedlecolor "LCD Text / Icon Variant"; needlecolor "Text / Icon"; '
+        'tricolor "LCD Text / Icon Variant"; tribordercolor "LCD Text / Icon Variant"; '
+        'panelcolor "LCD Background"; bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon Variant"',
+        ["obj-4"], 218,
+    )
+    add_msg(
+        'bgcolor "LCD Background"; bgoncolor "LCD Background"; activebgcolor "LCD Background"; '
+        'activebgoncolor "LCD Background"; bordercolor "LCD Background"; focusbordercolor "Text / Icon"; '
+        'textcolor "Text / Icon"; activetextcolor "LCD Text / Icon"; activetextoncolor "LCD Text / Icon"',
+        ["obj-56"], 252,
+    )
+    # Panel obj-7 uses the native saved_attribute_attributes.bgfillcolor
+    # expression (themecolor.live_lcd_bg) instead of runtime bgcolor messages,
+    # because panel's real fill attribute is bgfillcolor (bgcolor is legacy).
+
+    # Root device background follows live.colors "surface_bg" (Device Background)
+    # directly instead of a fixed/blended value.
+    rp["lines"] = [
+        l for l in rp["lines"]
+        if not (tuple(l["patchline"]["source"]) == ("obj-19", 0) and tuple(l["patchline"]["destination"]) in (("obj-18", 0), ("obj-66", 0)))
+    ]
+    cords = {(tuple(l["patchline"]["source"]), tuple(l["patchline"]["destination"])) for l in rp["lines"]}
+    if (("obj-17", 0), ("obj-18", 0)) not in cords:
+        rp["lines"].append(line("obj-17", 0, "obj-18", 0))
+    if (("obj-17", 0), ("obj-66", 0)) not in cords:
+        rp["lines"].append(line("obj-17", 0, "obj-66", 0))
+
+
+def apply_theme_dynamic_mapbutton(mp):
+    """Set Map/X/numbox colours with named Live dynamic colors at runtime."""
+    take = _id_taker(mp)
+    lb = take()
+    mp["boxes"].append(newobj(lb, "loadbang", [960.0, 40.0, 70.0, 20.0]))
+
+    def add_msg(text, target, y):
+        parts = [part.strip() for part in text.split(";") if part.strip()]
+        assert parts
+        for idx, part in enumerate(parts):
+            mid = take()
+            mp["boxes"].append(msgbx(mid, part, [1030.0, y + idx * 22.0, 420.0, 20.0]))
+            mp["lines"].append(line(lb, 0, mid, 0))
+            mp["lines"].append(line(mid, 0, target, 0))
+
+    add_msg(
+        'bgcolor "LCD Background"; bgoncolor "LCD Background"; textcolor "LCD Text / Icon"; '
+        'activetextcolor "LCD Text / Icon"; activetextoncolor "LCD Background"; '
+        'activebgcolor "LCD Text / Icon"; activebgoncolor "LCD Text / Icon"; '
+        'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
+        "obj-19", 74,
+    )
+    add_msg(
+        'bgcolor "LCD Background"; bgoncolor "LCD Text / Icon"; textcolor "LCD Text / Icon"; '
+        'activetextcolor "LCD Background"; activetextoncolor "LCD Background"; '
+        'activebgcolor "LCD Text / Icon"; activebgoncolor "LCD Text / Icon"; '
+        'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
+        "obj-15", 108,
+    )
+    for bid, y in (("obj-20", 142), ("obj-26", 176)):
+        add_msg(
+            'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon"; '
+            'activetricolor "LCD Text / Icon"; activetricolor2 "LCD Text / Icon"; tricolor2 "LCD Text / Icon"; '
+            'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
+            bid, y,
+        )
+
+    def dyn(patcher_name, box_id, text):
+        patcher = find_box_by_text(mp, patcher_name)["patcher"]
+        top_box(patcher, box_id)["text"] = text
+
+    dyn("p mapped", "obj-4", f'activetextcolor {DYN_YELLOW}')
+    dyn("p mapped", "obj-3", f'activetextcolor {DYN_DARK}')
+    dyn("p inactive", "obj-4", f'bgoncolor {DYN_YELLOW}')
+    dyn("p inactive", "obj-5", f'bgcolor {DYN_DARK}')
+    dyn("p inactive", "obj-6", f'textcolor {DYN_YELLOW}')
+    dyn("p inactive", "obj-23", f'bgoncolor {DYN_DARK}')
+    dyn("p inactive", "obj-24", f'bgcolor {DYN_DARK}')
+    dyn("p inactive", "obj-25", f'bordercolor {DYN_YELLOW}')
+    dyn("p color", "obj-9", f'activebgoncolor {DYN_DARK}')
+    dyn("p color", "obj-2", f'activebgoncolor {DYN_YELLOW}')
+    for bid in ("obj-22", "obj-14", "obj-23", "obj-7"):
+        dyn("p changeButtonStates", bid, f'textcolor {DYN_YELLOW}')
+    dyn("p changeButtonStates", "obj-24", f'bgcolor {DYN_DARK}')
+    dyn("p changeButtonStates", "obj-21", f'bgoncolor {DYN_YELLOW}')
+    dyn("p changeButtonStates", "obj-20", f'activetextcolor {DYN_YELLOW}')
+    dyn("p changeButtonStates", "obj-15", f'activebgoncolor {DYN_YELLOW}')
+    dyn("p Mapping", "obj-60", f'activebgcolor {DYN_DARK}')
+    dyn("p Mapping", "obj-59", f'activebgcolor {DYN_YELLOW}')
+    dyn("p Mapping", "obj-48", f'bordercolor {DYN_YELLOW}')
+    dyn("p Mapping", "obj-46", f'bordercolor {DYN_YELLOW}')
+    dyn("p Mapping", "obj-43", f'activetextcolor {DYN_DARK}')
+    dyn("p Mapping", "obj-42", f'activetextcolor {DYN_YELLOW}')
+
+
+def apply_saved_max_layout(rp):
+    """Apply the layout/parameters/control deletions from the user's latest
+    Max-saved Presets patcher (extracted into base/Recolour.max-layout.json).
+
+    This runs after colours/messages are generated so the resulting root keeps
+    the branch's JS/hub wiring while matching the patcher the user saved in Max.
+    """
+    layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
+    deleted = set(layout["deleted_boxes"])
+    ids = {h["box"]["id"] for h in rp["boxes"]}
+    missing = deleted - ids
+    assert not missing, sorted(missing)
+
+    for bid, rect in layout["presentation_rects"].items():
+        if bid in deleted:
+            continue
+        box = top_box(rp, bid)
+        assert "presentation_rect" in box, bid
+        box["presentation_rect"] = list(rect)
+    for bid, attrs in layout["box_attrs"].items():
+        box = top_box(rp, bid)
+        for key, value in attrs.items():
+            box[key] = copy.deepcopy(value)
+
+    for key in layout.get("remove_root_attrs", []):
+        rp.pop(key, None)
+    for key, value in layout.get("root_attrs", {}).items():
+        rp[key] = copy.deepcopy(value)
+
+    # Delete controls removed by the user and every cord touching them (the
+    # orphaned runtime colour message boxes remain, matching the Max save).
+    rp["boxes"] = [h for h in rp["boxes"] if h["box"]["id"] not in deleted]
+    order = layout.get("box_order")
+    extra_boxes = []
+    if order:
+        by_id = {h["box"]["id"]: h for h in rp["boxes"]}
+        snapshot_ids = set(order)
+        missing = snapshot_ids - set(by_id)
+        assert not missing, sorted(missing)
+        assert order[-1] == "obj-7", order[-1]
+        extra_boxes = [h for h in rp["boxes"] if h["box"]["id"] not in snapshot_ids]
+        rp["boxes"] = (
+            [by_id[bid] for bid in order[:-1]]
+            + extra_boxes
+            + [by_id["obj-7"]]
+        )
+    rp["lines"] = [
+        l for l in rp["lines"]
+        if l["patchline"]["source"][0] not in deleted
+        and l["patchline"]["destination"][0] not in deleted
+    ]
+    remaining = {h["box"]["id"] for h in rp["boxes"]}
+    for l in rp["lines"]:
+        pl = l["patchline"]
+        assert pl["source"][0] in remaining, pl
+        assert pl["destination"][0] in remaining, pl
+
+    # Preserve Max's parameter metadata/names (including user renames and the
+    # removed bypass/toggle/tab parameters).
+    rp["parameters"] = copy.deepcopy(layout["parameters"])
+
+    panel = top_box(rp, "obj-7")
+    assert panel.get("background") == 1
+    assert panel.get("rounded") == USER_BLACK_PANEL_ROUNDED
+    assert panel.get("saved_attribute_attributes", {}).get("bgfillcolor", {}).get("expression") == "themecolor.live_lcd_bg"
+    assert_color(panel.get("bgcolor"), LCD_BG_FALLBACK)
+    for bid, rect in layout["presentation_rects"].items():
+        if bid in deleted:
+            continue
+        assert top_box(rp, bid)["presentation_rect"] == rect, bid
+    if order:
+        final_ids = [h["box"]["id"] for h in rp["boxes"]]
+        assert final_ids[-1] == "obj-7"
+        assert [bid for bid in final_ids if bid in snapshot_ids] == order
+        assert final_ids == order[:-1] + [h["box"]["id"] for h in extra_boxes] + ["obj-7"]
 
 
 def main() -> int:
@@ -435,6 +1348,9 @@ def main() -> int:
         lm = newobj(lm_id, f"loadmess setindex {n}", [940.0, 520.0 + n * 26.0, 120.0, 20.0])
         rp["boxes"].append(lm)
         rp["lines"].append(line(lm_id, 0, bid, 3))
+
+    # preserve the user's layout edits from their saved Presets copy
+    apply_user_layout(rp)
 
     # sanity on root expected wires
     root_cords = cord_set(rp["lines"])
@@ -712,6 +1628,15 @@ def main() -> int:
     assert [x[1] for x in mp_inlets] == ["obj-1", "obj-3", "obj-8", mb_inlet_id], mp_inlets
 
     # =====================================================================
+    # NATIVE ABLETON RECOLOUR (styling attributes only; no structure changes)
+    # =====================================================================
+    recolour_root(rp)
+    recolour_mapbutton(mp)
+    apply_theme_dynamic_root(rp)
+    apply_theme_dynamic_mapbutton(mp)
+    apply_saved_max_layout(rp)
+
+    # =====================================================================
     # SERIALIZE + REBUILD CONTAINER
     # =====================================================================
     root_text = json.dumps(root, ensure_ascii=False, indent="\t") + "\n"
@@ -798,6 +1723,421 @@ def main() -> int:
     assert pr_box["restore"] == ["MMMOD1:%7B%7D"]
     dep_names = [d["name"] for d in re_root["patcher"]["dependency_cache"]]
     assert dep_names[:4] == ["MultiMapMod.MapButton.maxpat", "stringFormat.js", HUB_NAME, SLOT_NAME], dep_names
+
+    # ---------------------------------------------------------------------
+    # Palette checks (post-serialization)
+    # ---------------------------------------------------------------------
+    rrp = re_root["patcher"]
+    rmp = re_mb["patcher"]
+    layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
+    deleted_ids = set(layout["deleted_boxes"])
+    assert "bgcolor" not in rrp
+    assert_color(rmp["bgcolor"], BLACK)
+    assert all(h["box"]["id"] != "obj-6" for h in rrp["boxes"])
+    assert all(h["box"]["id"] not in deleted_ids for h in rrp["boxes"])
+    root_box_ids = [h["box"]["id"] for h in rrp["boxes"]]
+    assert root_box_ids[-1] == "obj-7"
+    assert [bid for bid in root_box_ids if bid in set(layout["box_order"])] == layout["box_order"]
+    for l in rrp["lines"]:
+        pl = l["patchline"]
+        assert pl["source"][0] not in deleted_ids, pl
+        assert pl["destination"][0] not in deleted_ids, pl
+    re_panel_bg = top_box(rrp, "obj-7")
+    assert_color(re_panel_bg["bgcolor"], LCD_BG_FALLBACK)
+    assert_color(re_panel_bg["bordercolor"], CLEAR)
+    assert re_panel_bg["saved_attribute_attributes"]["bgfillcolor"]["expression"] == "themecolor.live_lcd_bg"
+    assert re_panel_bg["rounded"] == USER_BLACK_PANEL_ROUNDED
+    assert re_panel_bg.get("background") == 1
+    assert_color(top_box(rrp, "obj-4")["needlecolor"], NEEDLE_GREY)
+    assert_color(top_box(rrp, "obj-4")["activedialcolor"], CYAN)
+
+    # Every nested patch canvas (cover, p looks, p curve, p scale, p mapped,
+    # p inactive, p color, p changeButtonStates, p Mapping, Range~, ...) is black.
+    nested_root = [b["patcher"] for _, b in iter_boxes(rrp) if "patcher" in b]
+    assert nested_root
+    for sub in nested_root:
+        assert_color(sub.get("bgcolor"), BLACK)
+    nested_mb = [b["patcher"] for _, b in iter_boxes(rmp) if "patcher" in b]
+    assert len(nested_mb) == 11, len(nested_mb)
+    for sub in nested_mb:
+        assert_color(sub.get("bgcolor"), BLACK)
+
+    assert all(h["box"]["id"] != "obj-80" for h in rrp["boxes"])
+
+    # All comments readable white 0.6 on the dark background.
+    for label, patcher in (("root", rrp), ("mapbutton", rmp)):
+        for tr, box in iter_boxes(patcher):
+            if box.get("maxclass") == "comment":
+                assert_color(box.get("textcolor"), WHITE_60)
+
+    assert all(h["box"]["id"] != "obj-14" for h in rrp["boxes"])
+    assert all(h["box"]["id"] != "obj-69" for h in rrp["boxes"])
+
+    re_curves = [
+        h["box"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"
+    ]
+    assert len(re_curves) == 8
+    for box in re_curves:
+        assert_color(box["bordercolor"], WHITE_20)
+        assert_color(box["focusbordercolor"], WHITE_20)
+        assert_color(box["textcolor"], WHITE_60)
+        assert_color(box["activetricolor"], CYAN)
+        assert_color(box["activetricolor2"], CYAN)
+        assert_color(box["activeslidercolor"], CYAN)
+        assert_color(box["tricolor2"], MUTED_GREY)
+        assert_color(box["activebgcolor"], CLEAR)
+
+    re_root_grad = top_box(rrp, "obj-181")
+    assert_color(re_root_grad["bgcolor"], YELLOW_GRADIENT)
+    assert_color(re_root_grad["bgcolor2"], BLACK)
+    assert_color(re_root_grad["bgfillcolor_color"], BLACK)
+    assert_color(re_root_grad["bgfillcolor_color1"], YELLOW_GRADIENT)
+    assert_color(re_root_grad["bgfillcolor_color2"], BLACK)
+    assert top_box(rrp, "obj-9")["text"] == MSG_ROOT_BG
+
+    # User positioning/layout edits from the latest Max save survived.
+    assert not any(h["box"]["id"] == "obj-6" for h in rrp["boxes"])
+    for bid, rect in layout["presentation_rects"].items():
+        if bid in deleted_ids:
+            continue
+        assert top_box(rrp, bid)["presentation_rect"] == rect, bid
+    re_dial = top_box(rrp, "obj-4")
+    assert re_dial["patching_rect"] == layout["box_attrs"]["obj-4"]["patching_rect"]
+    assert re_dial["presentation_rect"] == layout["box_attrs"]["obj-4"]["presentation_rect"]
+    re_panel = top_box(rrp, "obj-7")
+    assert re_panel["patching_rect"] == layout["box_attrs"]["obj-7"]["patching_rect"]
+    assert re_panel["presentation_rect"] == layout["box_attrs"]["obj-7"]["presentation_rect"]
+    assert re_panel["rounded"] == USER_BLACK_PANEL_ROUNDED
+    assert re_panel.get("background") == 1
+    assert_color(re_panel["bgcolor"], LCD_BG_FALLBACK)
+    assert re_panel["saved_attribute_attributes"]["bgfillcolor"]["expression"] == "themecolor.live_lcd_bg"
+    for key in ("devicewidth", "openrect", "rect", "openrectmode", "openinpresentation"):
+        assert rrp.get(key) == layout["root_attrs"][key], key
+    assert rrp["parameters"] == layout["parameters"]
+
+    # MapButton X (unmap): yellow outline/glyph on transparent, black on yellow.
+    re_x = top_box(rmp, "obj-15")
+    for key, value in (
+        ("activebgcolor", CLEAR),
+        ("bgcolor", CLEAR),
+        ("activebgoncolor", YELLOW),
+        ("bgoncolor", YELLOW),
+        ("bordercolor", YELLOW),
+        ("focusbordercolor", YELLOW),
+        ("textcolor", YELLOW),
+        ("activetextcolor", YELLOW),
+        ("activetextoncolor", DARK_TEXT),
+    ):
+        assert_color(re_x[key], value)
+
+    # Map button: unmapped "Map" label is yellow on dark/transparent; mapped
+    # state is yellow button with black label (set by runtime messages).
+    re_map = top_box(rmp, "obj-19")
+    for key, value in (
+        ("activebgcolor", CLEAR),
+        ("activebgoncolor", YELLOW),
+        ("bgcolor", CLEAR),
+        ("bgoncolor", CLEAR),
+        ("bordercolor", YELLOW),
+        ("focusbordercolor", YELLOW),
+        ("textcolor", YELLOW),
+        ("activetextcolor", YELLOW),
+        ("activetextoncolor", DARK_TEXT),
+    ):
+        assert_color(re_map[key], value)
+
+    # Min/Max numboxes: all control accents/borders/text are yellow.
+    for bid in ("obj-20", "obj-26"):
+        box = top_box(rmp, bid)
+        assert_color(box["activebgcolor"], CLEAR)
+        assert_color(box["activetricolor"], YELLOW)
+        assert_color(box["activetricolor2"], YELLOW)
+        assert_color(box["bordercolor"], YELLOW)
+        assert_color(box["focusbordercolor"], YELLOW)
+        assert_color(box["textcolor"], YELLOW)
+        assert_color(box["tricolor2"], YELLOW)
+
+    # Range~ gradient and p Mapping patch-cord colours.
+    rangep = find_box_by_text(rmp, "patcher Range~")["patcher"]
+    re_range_grad = top_box(rangep, "obj-27")
+    assert_color(re_range_grad["bgcolor"], YELLOW)
+    assert_color(re_range_grad["bgcolor2"], BLACK)
+    assert_color(re_range_grad["bgfillcolor_color"], BLACK)
+    assert_color(re_range_grad["bgfillcolor_color1"], YELLOW)
+    assert_color(re_range_grad["bgfillcolor_color2"], BLACK)
+    def collect_cords(patcher):
+        out = []
+        for h in patcher.get("lines", []):
+            if "color" in h["patchline"]:
+                out.append(h["patchline"]["color"])
+        for h in patcher.get("boxes", []):
+            if "patcher" in h["box"]:
+                out.extend(collect_cords(h["box"]["patcher"]))
+        return out
+    re_cords = collect_cords(rmp)
+    assert len(re_cords) == 2, re_cords
+    assert any(
+        all(abs(a - b) <= 1e-5 for a, b in zip(c, YELLOW_CORD)) for c in re_cords
+    )
+    assert any(
+        all(abs(a - b) <= 1e-5 for a, b in zip(c, CYAN_CORD)) for c in re_cords
+    )
+
+    # Dynamic theme colours are scoped by patcher and sent as individual
+    # valid Max messages (no semicolons, which would target named objects):
+    #   * MapButton bpatcher (Map/X + Min/Max): every control accent/stroke/
+    #     text uses LCD Text / Icon yellow, with LCD Background dark fills and
+    #     dark text on yellow.
+    #   * Root controls keep neutral text and Variant blue accents; the
+    #     bypass/toggle/tab controls removed in Max remain deleted.
+    allowed_root_dyn = {
+        DYN_YELLOW, DYN_BLUE, DYN_DARK, DYN_DEVICE_BG, DYN_TEXT, DYN_INACTIVE,
+    }
+    allowed_mb_dyn = {DYN_YELLOW, DYN_DARK}
+
+    def all_message_texts(patcher):
+        out = []
+        for h in patcher.get("boxes", []):
+            box = h["box"]
+            if box.get("maxclass") == "message":
+                out.append(box.get("text", ""))
+            if "patcher" in box:
+                out.extend(all_message_texts(box["patcher"]))
+        return out
+
+    root_msgs = all_message_texts(rrp)
+    mb_msgs = all_message_texts(rmp)
+    assert root_msgs and mb_msgs
+    for label, msgs, allowed in (
+        ("root", root_msgs, allowed_root_dyn),
+        ("mapbutton", mb_msgs, allowed_mb_dyn),
+    ):
+        for msg in msgs:
+            assert ";" not in msg, (label, "semicolon colour message", msg)
+            for quoted in re.findall(r'"[^"]*"', msg):
+                assert quoted in allowed, (label, quoted, msg)
+    for banned in (DYN_BLUE, DYN_TEXT, DYN_INACTIVE):
+        for msg in mb_msgs:
+            assert banned not in msg, ("mapbutton", banned, msg)
+
+    colour_attr_names = {
+        "bgcolor", "bgoncolor", "activebgcolor", "activebgoncolor",
+        "bordercolor", "textcolor", "activetextcolor", "activetextoncolor",
+        "focusbordercolor", "panelcolor", "textoncolor", "tricolor",
+        "tricolor2", "tribordercolor", "activetricolor", "activetricolor2",
+        "activeslidercolor", "activedialcolor", "activeneedlecolor",
+        "needlecolor",
+    }
+
+    def msgs_targeting(patcher, target_ids):
+        target_ids = set(target_ids)
+        source_ids = {
+            l["patchline"]["source"][0]
+            for l in patcher.get("lines", [])
+            if l["patchline"]["destination"][0] in target_ids
+        }
+        return [
+            h["box"]["text"] for h in patcher["boxes"]
+            if h["box"].get("maxclass") == "message"
+            and h["box"].get("id") in source_ids
+        ]
+
+    def colour_attrs_targeting(patcher, target_ids):
+        out = {}
+        for msg in msgs_targeting(patcher, target_ids):
+            attr, sep, value = msg.partition(" ")
+            if attr not in colour_attr_names:
+                continue
+            assert sep == " " and " " not in attr, msg
+            assert attr not in out, ("duplicate attribute", attr, out[attr], msg)
+            out[attr] = value
+        return out
+
+    # Root control text/accents are restored to neutral/blue (not yellow).
+    curves = [h["box"]["id"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"]
+    assert len(curves) == 8
+    assert colour_attrs_targeting(rrp, curves) == {
+        "bgcolor": DYN_DARK,
+        "activebgcolor": DYN_DARK,
+        "textcolor": DYN_BLUE,
+        "activetricolor": DYN_BLUE,
+        "activetricolor2": DYN_BLUE,
+        "activeslidercolor": DYN_BLUE,
+        "tricolor2": DYN_TEXT,
+        "bordercolor": DYN_TEXT,
+        "focusbordercolor": DYN_BLUE,
+    }
+    assert colour_attrs_targeting(rrp, ["obj-4"]) == {
+        "textcolor": DYN_TEXT,
+        "activedialcolor": DYN_BLUE,
+        "activeneedlecolor": DYN_BLUE,
+        "needlecolor": DYN_TEXT,
+        "tricolor": DYN_BLUE,
+        "tribordercolor": DYN_BLUE,
+        "panelcolor": DYN_DARK,
+        "bordercolor": DYN_TEXT,
+        "focusbordercolor": DYN_BLUE,
+    }
+    assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
+    assert not any(h["box"]["id"] == "obj-6" for h in rrp["boxes"])
+    assert all(h["box"]["id"] not in deleted_ids for h in rrp["boxes"])
+
+    # MapButton bpatcher: Map, X and Min/Max controls are all LCD Text / Icon
+    # yellow on dark LCD Background, with dark text on yellow fills.
+    assert colour_attrs_targeting(rmp, ["obj-19"]) == {
+        "bgcolor": DYN_DARK,
+        "bgoncolor": DYN_DARK,
+        "textcolor": DYN_YELLOW,
+        "activetextcolor": DYN_YELLOW,
+        "activetextoncolor": DYN_DARK,
+        "activebgcolor": DYN_YELLOW,
+        "activebgoncolor": DYN_YELLOW,
+        "bordercolor": DYN_YELLOW,
+        "focusbordercolor": DYN_YELLOW,
+    }
+    assert colour_attrs_targeting(rmp, ["obj-15"]) == {
+        "bgcolor": DYN_DARK,
+        "bgoncolor": DYN_YELLOW,
+        "textcolor": DYN_YELLOW,
+        "activetextcolor": DYN_DARK,
+        "activetextoncolor": DYN_DARK,
+        "activebgcolor": DYN_YELLOW,
+        "activebgoncolor": DYN_YELLOW,
+        "bordercolor": DYN_YELLOW,
+        "focusbordercolor": DYN_YELLOW,
+    }
+    for bid in ("obj-20", "obj-26"):
+        assert colour_attrs_targeting(rmp, [bid]) == {
+            "bgcolor": DYN_DARK,
+            "activebgcolor": DYN_DARK,
+            "textcolor": DYN_YELLOW,
+            "activetricolor": DYN_YELLOW,
+            "activetricolor2": DYN_YELLOW,
+            "tricolor2": DYN_YELLOW,
+            "bordercolor": DYN_YELLOW,
+            "focusbordercolor": DYN_YELLOW,
+        }, bid
+    # State-transition subpatchers inside MapButton use yellow/dark only.
+    for mr in ("p mapped", "p inactive", "p color", "p changeButtonStates", "p Mapping"):
+        patcher = find_box_by_text(rmp, mr)["patcher"]
+        seen = set()
+        for h in patcher["boxes"]:
+            box = h["box"]
+            if box.get("maxclass") != "message":
+                continue
+            txt = box.get("text", "")
+            quoted = re.findall(r'"[^"]*"', txt)
+            if not quoted:
+                continue
+            assert len(quoted) == 1 and quoted[0] in (DYN_YELLOW, DYN_DARK), (
+                mr, box.get("id"), txt,
+            )
+            seen.add(quoted[0])
+        assert DYN_YELLOW in seen and DYN_DARK in seen, (mr, seen)
+
+    # Root background follows live.colors surface_bg directly.
+    root_cords_final = {(tuple(l["patchline"]["source"]), tuple(l["patchline"]["destination"])) for l in rrp["lines"]}
+    assert (("obj-17", 0), ("obj-18", 0)) in root_cords_final
+    assert (("obj-17", 0), ("obj-66", 0)) in root_cords_final
+    assert (("obj-19", 0), ("obj-18", 0)) not in root_cords_final
+    assert (("obj-19", 0), ("obj-66", 0)) not in root_cords_final
+
+    # No legacy slate-blue/cyan palette values remain in either patcher.
+    banned_colours = [
+        [0.27, 0.29, 0.31, 1.0],
+        [0.270588, 0.290196, 0.309804, 1.0],
+        [0.27451, 0.294118, 0.309804, 1.0],
+        [0.572549, 0.615686, 0.658824, 0.0],
+        [0.572549, 0.615686, 0.658824, 1.0],
+        [0.815686, 0.847059, 0.886275, 0.0],
+        [0.65098, 0.666667, 0.662745, 1.0],
+        [0.3, 0.34, 0.4, 1.0],
+        [0.094118, 0.117647, 0.137255, 1.0],
+        [0.137255, 0.145098, 0.160784, 0.4],
+        [0.0, 0.019608, 0.078431, 0.0],
+        [0.290196, 0.309804, 0.301961, 1.0],
+        [0.282745, 0.287843, 0.298039, 1.0],
+        [0.784314, 0.145098, 0.023529, 1.0],
+        [0.784314, 0.145098, 0.023529, 0.9],
+        [0.32549, 0.345098, 0.372549, 0.9],
+        [0.6, 0.6, 0.6, 0.0],
+        [0.196078, 0.196078, 0.196078, 0.0],
+        [0.4, 0.4, 0.4, 0.6],
+        [0.0, 0.0, 0.0, 0.14902],
+        [0.0, 0.0, 0.0, 0.15],
+        [0.28, 0.84, 1.0, 0.0],
+        [0.28, 0.84, 1.0, 1.0],
+        [1.0, 0.603922, 0.0, 1.0],
+        [1.0, 0.603922, 0.0, 0.9],
+    ]
+    banned_tuples = {tuple(c) for c in banned_colours}
+    for label, patcher in (("root", rrp), ("mapbutton", rmp)):
+        for tr, box in iter_boxes(patcher):
+            for key, value in box.items():
+                if (
+                    isinstance(value, list)
+                    and len(value) == 4
+                    and all(isinstance(x, (int, float)) for x in value)
+                    and ("color" in key.lower() or key.startswith("bgfill"))
+                ):
+                    assert tuple(value) not in banned_tuples, (
+                        label,
+                        tr,
+                        box.get("id"),
+                        key,
+                        value,
+                    )
+                if box.get("maxclass") == "message":
+                    txt = box.get("text", "")
+                    for frag in (
+                        "0.27 0.29 0.31",
+                        "0.28 0.84 1.",
+                        "0.09 0.12 0.14",
+                        "0.4 0.4 0.4 0.6",
+                        "0.14902",
+                        "1. 1. 1. 0.2",
+                        "0. 0. 0. 0.15",
+                    ):
+                        assert frag not in txt, (label, tr, txt, frag)
+    for old_fragment in (
+        "0.27 0.29 0.31",
+        "0.28 0.84 1.",
+        "0.137255",
+        "0.784314",
+        "0.32549",
+        "0.572549",
+        "0.65098",
+        "0.282745",
+        "0.287843",
+        "0.298039",
+    ):
+        assert old_fragment not in re_mb_text, ("mapbutton", old_fragment)
+    # No cyan remains in MapButton UI colours (the cyan patch cord is allowed).
+    for tr, box in iter_boxes(rmp):
+        for key, value in box.items():
+            if (
+                isinstance(value, list)
+                and len(value) == 4
+                and all(isinstance(x, (int, float)) for x in value)
+                and ("color" in key.lower() or key.startswith("bgfill"))
+                and (value[:2] == [0.278431, 0.839216] or value[:2] == [0.345098, 0.752941])
+            ):
+                raise AssertionError(("cyan left in MapButton", tr, key, value))
+    for old_fragment in (
+        "0.27 0.29 0.31",
+        "0.28 0.84 1.",
+        "0.137255",
+        "0.784314",
+        "0.32549",
+        "0.572549",
+        "0.65098",
+        "0.290196",
+        "0.3, 0.34, 0.4",
+        "0.282745",
+        "0.287843",
+        "0.298039",
+    ):
+        assert old_fragment not in re_root_text, ("root", old_fragment)
 
     # header/container invariants
     assert new_bytes[:24] == old_bytes[:24]
