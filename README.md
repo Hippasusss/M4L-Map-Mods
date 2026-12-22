@@ -50,11 +50,14 @@ stored path and parameter id are unchanged.
 
 Each `SlotStore` also has a dedicated 6th outlet that sends the resolved
 non-zero `id <n>` directly into the same zero-dropping filter that feeds
-`live.remote~`'s right inlet. This is separate from the `id <n>` sent to the
-slot's `live.observer` right inlet: after a track move the parameter id often
-does not change, so relying on `live.observer` to re-emit its `id` property
-back through the display/remote chain is not reliable. A moved track now
-reattaches `live.remote~` explicitly without going through the observer.
+`live.remote~`'s right inlet, and into `p Mapping`'s id register/display/
+Range~ chain (bypassing the mapped-state gate so a relocated or re-created
+parameter id still refreshes `Range~` and `getParamInfo`). This is separate
+from the `id <n>` sent to the slot's `live.observer` right inlet: after a
+track move the parameter id often does not change, so relying on
+`live.observer` to re-emit its `id` property back through the display/remote
+chain is not reliable. A moved track now reattaches `live.remote~` and refreshes
+the range/label explicitly without going through the observer.
 
 Legacy/internal `id 0` messages to `live.remote~` (from start-up, bypass/value
 changes, and the observer/display path-change chain) are filtered out at all
@@ -62,6 +65,16 @@ times, since an internal `id 0` after start-up would otherwise wipe the
 natively persistent remote target when a track is dragged. Only the explicit
 user Unmap/X path (`obj-14`, driven solely by `p Mapping`'s clear inlet) sends
 `id 0` to `live.remote~` to clear the target and its native persistence.
+
+The X Unmap button is a toggle `live.text`. Its outlet feeds `p Mapping`'s
+clear inlet directly, and `p changeButtonStates` also mirrors the mapped state
+back onto that button. Sending raw `0`/`1` into `live.text` makes it emit the
+value again, so a transient observer `id 0` (which resets the display to
+`Map`) or any UI refresh could feed `0` back into the clear inlet and look
+like an explicit Unmap, clearing the hub record and `live.remote~` during a
+track reorder. `p changeButtonStates` now only sends X a silent `set 1` when
+mapped and ignores 0, so X is never programmatically cleared or made to emit;
+only an actual mouse click on X can clear the mapping.
 
 Caveat: relocating stored paths/labels still depends on Live emitting a change
 notification for the `tracks` / `return_tracks` child list or selected track

@@ -18,6 +18,11 @@ Changes vs the current working device:
     the same zero-dropping live.remote~ filter, and forces that reassert on
     every track-list event, so track reorders reattach live.remote~ even when
     the parameter id is unchanged and live.observer does not re-emit it
+  * p changeButtonStates only updates the X Unmap live.text to "on" with a
+    silent "set 1" (and ignores 0) instead of sending raw ints, so a
+    transient observer id 0 or UI refresh cannot programmatically make X
+    output 0 into p Mapping's clear inlet and spuriously unmap the slot;
+    only a real X click clears it
 """
 
 from __future__ import annotations
@@ -193,6 +198,23 @@ def newobj(bid, text, rect, numinlets=1, numoutlets=1, outlettype=None):
             "numinlets": numinlets,
             "numoutlets": numoutlets,
             "outlettype": outlettype if outlettype is not None else [""],
+            "patching_rect": rect,
+            "style": "",
+            "text": text,
+        }
+    }
+
+
+def newmsg(bid, text, rect, numinlets=2):
+    return {
+        "box": {
+            "fontname": "Arial Bold",
+            "fontsize": 10.0,
+            "id": bid,
+            "maxclass": "message",
+            "numinlets": numinlets,
+            "numoutlets": 1,
+            "outlettype": [""],
             "patching_rect": rect,
             "style": "",
             "text": text,
@@ -556,6 +578,11 @@ def main() -> int:
             # Direct non-zero id reassert for live.remote~ (track reorder
             # recovery), merged into the same zero-dropping filter.
             line(js_id, 5, remote_route_id, 0),
+            # Also feed the resolved id into p Mapping's register/display/
+            # Range~ chain (bypasses the mapped-state gate so a relocated or
+            # re-created parameter id updates Range~ and getParamInfo even
+            # when the display still shows a mapped parameter).
+            line(js_id, 5, "obj-40", 0),
             line(js_id, 2, "obj-15", 0),
             line(js_id, 4, "obj-9", 0),
             line(js_id, 3, "obj-8", 1),
@@ -575,6 +602,7 @@ def main() -> int:
         ((js_id, 1), (s_hub_id, 0)),
         ((js_id, 0), ("obj-18", 1)),
         ((js_id, 5), (remote_route_id, 0)),
+        ((js_id, 5), ("obj-40", 0)),
         ((js_id, 2), ("obj-15", 0)),
         ((js_id, 4), ("obj-9", 0)),
         ((js_id, 3), ("obj-8", 1)),
@@ -623,12 +651,55 @@ def main() -> int:
     obj14_sources = sorted(c[0] for c in pm_cords if c[1] == ("obj-14", 0))
     assert obj14_sources == [("obj-7", 1)], obj14_sources
 
+    # MapButton X live.text is a toggle whose outlet feeds p Mapping's clear
+    # inlet. p changeButtonStates must not send raw int 0/1 to it (which makes
+    # live.text emit the value again, so a transient observer id 0 / display
+    # refresh to "Map" looks like an explicit Unmap). Only send a silent
+    # "set 1" when mapped; ignore 0 so X is never programmatically cleared or
+    # triggered except by an actual mouse click.
+    cbs_candidates = [
+        h["box"] for h in mp["boxes"]
+        if h["box"].get("text") == "p changeButtonStates" and "patcher" in h["box"]
+    ]
+    assert len(cbs_candidates) == 1, len(cbs_candidates)
+    cbs = cbs_candidates[0]["patcher"]
+    x_sel_id = bp_alloc.take(); ids_allocated.append(x_sel_id)
+    x_set_id = bp_alloc.take(); ids_allocated.append(x_set_id)
+    x_sel_box = newobj(x_sel_id, "sel 1", [44.0, 244.0, 33.0, 20.0], 2, 2, ["bang", ""])
+    x_set_box = newmsg(x_set_id, "set 1", [36.0, 286.0, 42.0, 20.0])
+    cbs_old = cord_set(cbs["lines"])
+    assert (("obj-18", 0), ("obj-37", 0)) in cbs_old
+    cbs["lines"] = [
+        ln for ln in cbs["lines"]
+        if not (
+            ln["patchline"]["source"] == ["obj-18", 0]
+            and ln["patchline"]["destination"] == ["obj-37", 0]
+        )
+    ]
+    cbs["boxes"].extend([x_sel_box, x_set_box])
+    cbs["lines"].extend(
+        [
+            line("obj-18", 0, x_sel_id, 0),
+            line(x_sel_id, 0, x_set_id, 0),
+            line(x_set_id, 0, "obj-37", 0),
+        ]
+    )
+    cbs_cords = cord_set(cbs["lines"])
+    assert (("obj-18", 0), (x_sel_id, 0)) in cbs_cords
+    assert ((x_sel_id, 0), (x_set_id, 0)) in cbs_cords
+    assert ((x_set_id, 0), ("obj-37", 0)) in cbs_cords
+    assert (("obj-18", 0), ("obj-37", 0)) not in cbs_cords
+    assert (("obj-17", 0), (x_sel_id, 0)) not in cbs_cords
+    assert x_set_box["box"]["maxclass"] == "message"
+    assert x_set_box["box"]["text"] == "set 1"
+
     assert js_box["box"]["numinlets"] == 7
     assert js_box["box"]["numoutlets"] == 6
     js_inlets = sorted(c[1][1] for c in pm_cords if c[1][0] == js_id)
     assert js_inlets == [0, 1, 2, 3, 4, 5, 6], js_inlets
     js_outlets = sorted(c[0][1] for c in pm_cords if c[0][0] == js_id)
-    assert js_outlets == [0, 1, 2, 3, 4, 5], js_outlets
+    assert js_outlets == [0, 1, 2, 3, 4, 5, 5], js_outlets
+    assert pm_boxes_by_id["obj-40"]["text"] == "t b l"
 
     # check inlet ordering is as intended
     pm_inlets = sorted(
@@ -702,6 +773,7 @@ def main() -> int:
     assert f'"{S_HUB}"' in re_root_text or S_HUB in re_root_text
     assert S_HUB in re_mb_text and S_REPLY in re_mb_text and S_REFRESH in re_mb_text
     assert S_TRACKS in re_root_text and S_TRACKS in re_mb_text
+    assert '"text": "set 1"' in re_mb_text
     re_root_boxes = {h["box"]["id"]: h["box"] for h in re_root["patcher"]["boxes"]}
     assert re_root_boxes[lp_tracks_id]["text"] == "live.path live_set"
     assert re_root_boxes[d_path_id]["text"] == "deferlow"
