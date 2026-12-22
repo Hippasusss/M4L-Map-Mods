@@ -254,6 +254,23 @@ def newobj(bid, text, rect, numinlets=1, numoutlets=1, outlettype=None):
     }
 
 
+def msgbx(bid, text, rect):
+    return {
+        "box": {
+            "fontname": "Arial Bold",
+            "fontsize": 10.0,
+            "id": bid,
+            "maxclass": "message",
+            "numinlets": 2,
+            "numoutlets": 1,
+            "outlettype": [""],
+            "patching_rect": rect,
+            "style": "",
+            "text": text,
+        }
+    }
+
+
 def inlet_box(bid, rect):
     return {
         "box": {
@@ -893,6 +910,163 @@ def recolour_mapbutton(mp):
     assert patcher_stats(mp) == stats_before
 
 
+# =============================================================================
+# Dynamic Live theme colours (same mechanism as Envelope Follower / liveui.map)
+# =============================================================================
+DYN_YELLOW = '"LCD Text / Icon"'
+DYN_BLUE = '"LCD Text / Icon Variant"'
+DYN_DARK = '"LCD Background"'
+DYN_DEVICE_BG = '"Device Background"'
+DYN_TEXT = '"Text / Icon"'
+DYN_INACTIVE = '"LCD Text / Icon (Inactive)"'
+
+
+def _id_taker(patcher):
+    nums = []
+    def walk(p):
+        for h in p.get("boxes", []):
+            b = h["box"]
+            m = re.match(r"obj-(\d+)$", b.get("id", ""))
+            if m:
+                nums.append(int(m.group(1)))
+            if "patcher" in b:
+                walk(b["patcher"])
+    walk(patcher)
+    n = [max(nums + [0]) + 1]
+    def take():
+        v = f"obj-{n[0]}"
+        n[0] += 1
+        return v
+    return take
+
+
+def apply_theme_dynamic_root(rp):
+    """Send named Live dynamic colors at runtime so every control follows the
+    current Live theme exactly like Envelope Follower's liveui.map button."""
+    take = _id_taker(rp)
+    lb = take()
+    rp["boxes"].append(newobj(lb, "loadbang", [960.0, 80.0, 70.0, 20.0]))
+
+    def add_msg(text, targets, y):
+        mid = take()
+        rp["boxes"].append(msgbx(mid, text, [1030.0, y, 420.0, 20.0]))
+        rp["lines"].append(line(lb, 0, mid, 0))
+        for t in targets:
+            rp["lines"].append(line(mid, 0, t, 0))
+
+    bypass = [h["box"]["id"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.text" and h["box"].get("varname", "").startswith("Bypass ")]
+    toggles = [h["box"]["id"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.toggle"]
+    curves = [h["box"]["id"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.numbox"]
+    assert len(bypass) == 8 and len(toggles) == 8 and len(curves) == 8
+    add_msg(
+        'bgcolor "LCD Background"; bgoncolor "LCD Background"; activebgcolor "LCD Background"; '
+        'activebgoncolor "LCD Background"; bordercolor "LCD Background"; focusbordercolor "LCD Text / Icon"; '
+        'textcolor "Text / Icon"; activetextcolor "Text / Icon"; activetextoncolor "LCD Text / Icon"',
+        bypass, 116,
+    )
+    add_msg(
+        'bgcolor "LCD Background"; bgoncolor "LCD Background"; activebgcolor "LCD Text / Icon"; '
+        'activebgoncolor "LCD Text / Icon"; bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon"',
+        toggles, 150,
+    )
+    add_msg(
+        'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon Variant"; '
+        'activetricolor "LCD Text / Icon Variant"; activetricolor2 "LCD Text / Icon Variant"; '
+        'activeslidercolor "LCD Text / Icon Variant"; tricolor2 "Text / Icon"; '
+        'bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon Variant"',
+        curves, 184,
+    )
+    add_msg(
+        'textcolor "Text / Icon"; activedialcolor "LCD Text / Icon Variant"; '
+        'activeneedlecolor "LCD Text / Icon Variant"; needlecolor "Text / Icon"; '
+        'tricolor "LCD Text / Icon Variant"; tribordercolor "LCD Text / Icon Variant"; '
+        'panelcolor "LCD Background"; bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon Variant"',
+        ["obj-4"], 218,
+    )
+    add_msg(
+        'bgcolor "LCD Background"; bgoncolor "LCD Background"; activebgcolor "LCD Background"; '
+        'activebgoncolor "LCD Background"; bordercolor "LCD Background"; focusbordercolor "Text / Icon"; '
+        'textcolor "Text / Icon"; activetextcolor "LCD Text / Icon"; activetextoncolor "LCD Text / Icon"',
+        ["obj-56"], 252,
+    )
+    add_msg('bgcolor "Device Background"; bordercolor "Device Background"', ["obj-6"], 286)
+    add_msg('bgcolor "LCD Background"; bordercolor "LCD Background"', ["obj-7"], 320)
+
+    # Root device background follows live.colors "surface_bg" (Device Background)
+    # directly instead of a fixed/blended value.
+    rp["lines"] = [
+        l for l in rp["lines"]
+        if not (tuple(l["patchline"]["source"]) == ("obj-19", 0) and tuple(l["patchline"]["destination"]) in (("obj-18", 0), ("obj-66", 0)))
+    ]
+    cords = {(tuple(l["patchline"]["source"]), tuple(l["patchline"]["destination"])) for l in rp["lines"]}
+    if (("obj-17", 0), ("obj-18", 0)) not in cords:
+        rp["lines"].append(line("obj-17", 0, "obj-18", 0))
+    if (("obj-17", 0), ("obj-66", 0)) not in cords:
+        rp["lines"].append(line("obj-17", 0, "obj-66", 0))
+
+
+def apply_theme_dynamic_mapbutton(mp):
+    """Set Map/X/numbox colours with named Live dynamic colors at runtime."""
+    take = _id_taker(mp)
+    lb = take()
+    mp["boxes"].append(newobj(lb, "loadbang", [960.0, 40.0, 70.0, 20.0]))
+
+    def add_msg(text, target, y):
+        mid = take()
+        mp["boxes"].append(msgbx(mid, text, [1030.0, y, 420.0, 20.0]))
+        mp["lines"].append(line(lb, 0, mid, 0))
+        mp["lines"].append(line(mid, 0, target, 0))
+
+    add_msg(
+        'bgcolor "LCD Background"; bgoncolor "LCD Background"; textcolor "LCD Text / Icon"; '
+        'activetextcolor "LCD Text / Icon"; activetextoncolor "LCD Background"; '
+        'activebgcolor "LCD Text / Icon"; activebgoncolor "LCD Text / Icon"; '
+        'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
+        "obj-19", 74,
+    )
+    add_msg(
+        'bgcolor "LCD Background"; bgoncolor "LCD Text / Icon"; textcolor "LCD Text / Icon"; '
+        'activetextcolor "LCD Background"; activetextoncolor "LCD Background"; '
+        'activebgcolor "LCD Text / Icon"; activebgoncolor "LCD Text / Icon"; '
+        'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
+        "obj-15", 108,
+    )
+    for bid, y in (("obj-20", 142), ("obj-26", 176)):
+        add_msg(
+            'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon"; '
+            'activetricolor "LCD Text / Icon"; activetricolor2 "LCD Text / Icon"; tricolor2 "Text / Icon"; '
+            'bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon"',
+            bid, y,
+        )
+
+    def dyn(patcher_name, box_id, text):
+        patcher = find_box_by_text(mp, patcher_name)["patcher"]
+        top_box(patcher, box_id)["text"] = text
+
+    dyn("p mapped", "obj-4", f'activetextcolor {DYN_YELLOW}')
+    dyn("p mapped", "obj-3", f'activetextcolor {DYN_DARK}')
+    dyn("p inactive", "obj-4", f'bgoncolor {DYN_YELLOW}')
+    dyn("p inactive", "obj-5", f'bgcolor {DYN_DARK}')
+    dyn("p inactive", "obj-6", f'textcolor {DYN_YELLOW}')
+    dyn("p inactive", "obj-23", f'bgoncolor {DYN_DARK}')
+    dyn("p inactive", "obj-24", f'bgcolor {DYN_DARK}')
+    dyn("p inactive", "obj-25", f'bordercolor {DYN_YELLOW}')
+    dyn("p color", "obj-9", f'activebgoncolor {DYN_DARK}')
+    dyn("p color", "obj-2", f'activebgoncolor {DYN_YELLOW}')
+    for bid in ("obj-22", "obj-14", "obj-23", "obj-7"):
+        dyn("p changeButtonStates", bid, f'textcolor {DYN_YELLOW}')
+    dyn("p changeButtonStates", "obj-24", f'bgcolor {DYN_DARK}')
+    dyn("p changeButtonStates", "obj-21", f'bgoncolor {DYN_YELLOW}')
+    dyn("p changeButtonStates", "obj-20", f'activetextcolor {DYN_YELLOW}')
+    dyn("p changeButtonStates", "obj-15", f'activebgoncolor {DYN_YELLOW}')
+    dyn("p Mapping", "obj-60", f'activebgcolor {DYN_DARK}')
+    dyn("p Mapping", "obj-59", f'activebgcolor {DYN_YELLOW}')
+    dyn("p Mapping", "obj-48", f'bordercolor {DYN_YELLOW}')
+    dyn("p Mapping", "obj-46", f'bordercolor {DYN_YELLOW}')
+    dyn("p Mapping", "obj-43", f'activetextcolor {DYN_DARK}')
+    dyn("p Mapping", "obj-42", f'activetextcolor {DYN_YELLOW}')
+
+
 def main() -> int:
     old_bytes = BASE.read_bytes()
     old_hash = sha256(old_bytes)
@@ -1153,6 +1327,8 @@ def main() -> int:
     # =====================================================================
     recolour_root(rp)
     recolour_mapbutton(mp)
+    apply_theme_dynamic_root(rp)
+    apply_theme_dynamic_mapbutton(mp)
 
     # =====================================================================
     # SERIALIZE + REBUILD CONTAINER
@@ -1412,59 +1588,44 @@ def main() -> int:
 
     # Runtime colour messages overwrite static colours, so assert they all use
     # the new yellow/black/clear values (no legacy slate/cyan/white states).
-    expected_msgs = {
-        "p mapped": {
-            "activetextcolor 0.956863 0.694118 0.4 1.",
-            "activetextcolor 0. 0. 0. 1.",
-        },
-        "p inactive": {
-            "bgoncolor 0.956863 0.694118 0.4 1.",
-            "bgoncolor 0. 0. 0. 0.",
-            "bgcolor 0. 0. 0. 0.",
-            "textcolor 0.956863 0.694118 0.4 1.",
-            "bordercolor 0.956863 0.694118 0.4 1.",
-        },
-        "p color": {
-            "activebgoncolor 0.956863 0.694118 0.4 0.5",
-            "activebgoncolor 0.956863 0.694118 0.4 1.",
-        },
-        "p changeButtonStates": {
-            "textcolor 0.956863 0.694118 0.4 1.",
-            "bgcolor 0. 0. 0. 0.",
-            "bgoncolor 0.956863 0.694118 0.4 1.",
-            "activetextcolor 0.956863 0.694118 0.4 1.",
-            "activebgoncolor 0.956863 0.694118 0.4 1.",
-        },
-        "p Mapping": {
-            "activebgcolor 0.956863 0.694118 0.4 0.",
-            "activebgcolor 0.956863 0.694118 0.4 1.",
-            "bordercolor 0.956863 0.694118 0.4 1.",
-            "activetextcolor 0. 0. 0. 1.",
-            "activetextcolor 0.956863 0.694118 0.4 1.",
-        },
+    colour_attrs = {
+        "bgcolor", "bgoncolor", "activebgcolor", "activebgoncolor",
+        "bordercolor", "textcolor", "activetextcolor", "activetextoncolor",
+        "focusbordercolor", "panelcolor", "textoncolor",
     }
-    for mr, expected in expected_msgs.items():
+    for mr in ("p mapped", "p inactive", "p color", "p changeButtonStates", "p Mapping"):
         patcher = find_box_by_text(rmp, mr)["patcher"]
-        msgs = {
-            h["box"].get("text")
-            for h in patcher["boxes"]
-            if h["box"].get("maxclass") == "message"
-        }
-        colour_msgs = {
-            m
-            for m in msgs
-            if m and m.split(" ", 1)[0]
-            in (
-                "bgcolor",
-                "bgoncolor",
-                "activebgcolor",
-                "activebgoncolor",
-                "bordercolor",
-                "textcolor",
-                "activetextcolor",
-            )
-        }
-        assert colour_msgs == expected, (mr, colour_msgs, expected)
+        for h in patcher["boxes"]:
+            box = h["box"]
+            if box.get("maxclass") != "message":
+                continue
+            txt = box.get("text", "")
+            if " " not in txt:
+                continue
+            attr = txt.split(" ", 1)[0]
+            if attr not in colour_attrs:
+                continue
+            assert '"' in txt and any(
+                name in txt for name in (
+                    DYN_YELLOW, DYN_DARK, DYN_BLUE, DYN_TEXT, DYN_INACTIVE,
+                )
+            ), (mr, box["id"], txt)
+    # Runtime dynamic theme colour messages exist in root and MapButton.
+    root_msgs = [h["box"].get("text", "") for h in rrp["boxes"] if h["box"].get("maxclass") == "message"]
+    mb_msgs = [h["box"].get("text", "") for h in rmp["boxes"] if h["box"].get("maxclass") == "message"]
+    for text, where, name in (
+        ('textcolor "LCD Text / Icon"', mb_msgs, DYN_YELLOW),
+        ('bgcolor "LCD Background"', mb_msgs, DYN_DARK),
+        ('textcolor "LCD Text / Icon Variant"', root_msgs, DYN_BLUE),
+        ('bgcolor "Device Background"', root_msgs, DYN_DEVICE_BG),
+    ):
+        assert any(text in m for m in where), (text, name)
+    # Root background follows live.colors surface_bg directly.
+    root_cords_final = {(tuple(l["patchline"]["source"]), tuple(l["patchline"]["destination"])) for l in rrp["lines"]}
+    assert (("obj-17", 0), ("obj-18", 0)) in root_cords_final
+    assert (("obj-17", 0), ("obj-66", 0)) in root_cords_final
+    assert (("obj-19", 0), ("obj-18", 0)) not in root_cords_final
+    assert (("obj-19", 0), ("obj-66", 0)) not in root_cords_final
 
     # No legacy slate-blue/cyan palette values remain in either patcher.
     banned_colours = [
