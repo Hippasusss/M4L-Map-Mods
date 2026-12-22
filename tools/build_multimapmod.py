@@ -51,6 +51,7 @@ S_HUB = "---mmmod_hub"
 S_REPLY = "---mmmod_hub_reply"
 S_REFRESH = "---mmmod_refresh"
 MAX_EPOCH_OFFSET = 2082844800
+MAX_LAYOUT_PATH = BASE.parent / "Recolour.max-layout.json"
 
 MAP_INSTANCES = [
     ("obj-16", 1),
@@ -102,17 +103,20 @@ MSG_YELLOW_0 = "0.956863 0.694118 0.4 0."
 MSG_BLACK = "0. 0. 0. 1."
 MSG_CLEAR = "0. 0. 0. 0."
 MSG_ROOT_BG = "0.211765 0.211765 0.211765 1"
+# Native Live UI panel fallback for dynamic theme color "LCD Background"
+# (same static value used by liveui.multimap.maxpat's panel).
+LCD_BG_FALLBACK = [0.156862745098039, 0.156862745098039, 0.156862745098039, 1.0]
 
 # User layout edits (from the user's saved Presets copy of the Recolour device).
 USER_DIAL_PATCHING_RECT = [38.155518, 395.531006, 44.0, 48.0]
-USER_DIAL_PRESENTATION_RECT = [12.730865, 61.759369, 44.0, 48.0]
+USER_DIAL_PRESENTATION_RECT = [6.7415735721588135, 57.310444339317314, 44.0, 48.0]
 # Latest user layout (saved Presets copy): grey background panel obj-6 deleted,
 # black panel obj-7 moved/resized behind the map buttons and rounded to 18.
 USER_BLACK_PANEL_PRESENTATION_RECT = [
-    69.58333167433739,
-    5.41666653752327,
-    247.0833274424076,
-    155.41666296124458,
+    58.97435545921326,
+    4.102563858032227,
+    234.35896039009094,
+    163.076913356781,
 ]
 USER_BLACK_PANEL_ROUNDED = 18
 
@@ -447,10 +451,13 @@ def recolour_root(rp):
     panel = top_box(rp, "obj-7")
     assert panel["maxclass"] == "panel"
     assert_color(panel.get("bgcolor"), [0.094118, 0.117647, 0.137255, 1.0])
-    panel["bgcolor"] = ["LCD Background"]
-    panel.setdefault("saved_attribute_attributes", {}).setdefault(
-        "bgfillcolor", {"expression": ""}
-    )
+    # Use the native Live panel dynamic-color binding (as in liveui.multimap):
+    # the panel's fill attribute is bgfillcolor, bound to Max/Live's dynamic
+    # LCD Background theme color, with a non-black LCD Background fallback.
+    panel["bgcolor"] = list(LCD_BG_FALLBACK)
+    panel["saved_attribute_attributes"] = {
+        "bgfillcolor": {"expression": "themecolor.live_lcd_bg"},
+    }
     set_color(
         panel,
         "bordercolor",
@@ -997,7 +1004,9 @@ def apply_theme_dynamic_root(rp):
         'textcolor "Text / Icon"; activetextcolor "LCD Text / Icon"; activetextoncolor "LCD Text / Icon"',
         ["obj-56"], 252,
     )
-    add_msg('bgcolor "LCD Background"; bordercolor "LCD Background"', ["obj-7"], 286)
+    # Panel obj-7 uses the native saved_attribute_attributes.bgfillcolor
+    # expression (themecolor.live_lcd_bg) instead of runtime bgcolor messages,
+    # because panel's real fill attribute is bgfillcolor (bgcolor is legacy).
 
     # Root device background follows live.colors "surface_bg" (Device Background)
     # directly instead of a fixed/blended value.
@@ -1075,6 +1084,71 @@ def apply_theme_dynamic_mapbutton(mp):
     dyn("p Mapping", "obj-46", f'bordercolor {DYN_YELLOW}')
     dyn("p Mapping", "obj-43", f'activetextcolor {DYN_DARK}')
     dyn("p Mapping", "obj-42", f'activetextcolor {DYN_YELLOW}')
+
+
+def apply_saved_max_layout(rp):
+    """Apply the layout/parameters/control deletions from the user's latest
+    Max-saved Presets patcher (extracted into base/Recolour.max-layout.json).
+
+    This runs after colours/messages are generated so the resulting root keeps
+    the branch's JS/hub wiring while matching the patcher the user saved in Max.
+    """
+    layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
+    deleted = set(layout["deleted_boxes"])
+    ids = {h["box"]["id"] for h in rp["boxes"]}
+    missing = deleted - ids
+    assert not missing, sorted(missing)
+
+    for bid, rect in layout["presentation_rects"].items():
+        if bid in deleted:
+            continue
+        box = top_box(rp, bid)
+        assert "presentation_rect" in box, bid
+        box["presentation_rect"] = list(rect)
+    for bid, attrs in layout["box_attrs"].items():
+        box = top_box(rp, bid)
+        for key, value in attrs.items():
+            box[key] = copy.deepcopy(value)
+
+    for key in layout.get("remove_root_attrs", []):
+        rp.pop(key, None)
+    for key, value in layout.get("root_attrs", {}).items():
+        rp[key] = copy.deepcopy(value)
+
+    # Delete controls removed by the user and every cord touching them (the
+    # orphaned runtime colour message boxes remain, matching the Max save).
+    rp["boxes"] = [h for h in rp["boxes"] if h["box"]["id"] not in deleted]
+    order = layout.get("box_order")
+    if order:
+        by_id = {h["box"]["id"]: h for h in rp["boxes"]}
+        assert set(order) == set(by_id), (sorted(set(order) - set(by_id)), sorted(set(by_id) - set(order)))
+        rp["boxes"] = [by_id[bid] for bid in order]
+    rp["lines"] = [
+        l for l in rp["lines"]
+        if l["patchline"]["source"][0] not in deleted
+        and l["patchline"]["destination"][0] not in deleted
+    ]
+    remaining = {h["box"]["id"] for h in rp["boxes"]}
+    for l in rp["lines"]:
+        pl = l["patchline"]
+        assert pl["source"][0] in remaining, pl
+        assert pl["destination"][0] in remaining, pl
+
+    # Preserve Max's parameter metadata/names (including user renames and the
+    # removed bypass/toggle/tab parameters).
+    rp["parameters"] = copy.deepcopy(layout["parameters"])
+
+    panel = top_box(rp, "obj-7")
+    assert panel.get("background") == 1
+    assert panel.get("rounded") == USER_BLACK_PANEL_ROUNDED
+    assert panel.get("saved_attribute_attributes", {}).get("bgfillcolor", {}).get("expression") == "themecolor.live_lcd_bg"
+    assert_color(panel.get("bgcolor"), LCD_BG_FALLBACK)
+    for bid, rect in layout["presentation_rects"].items():
+        if bid in deleted:
+            continue
+        assert top_box(rp, bid)["presentation_rect"] == rect, bid
+    if order:
+        assert [h["box"]["id"] for h in rp["boxes"]] == order
 
 
 def main() -> int:
@@ -1339,6 +1413,7 @@ def main() -> int:
     recolour_mapbutton(mp)
     apply_theme_dynamic_root(rp)
     apply_theme_dynamic_mapbutton(mp)
+    apply_saved_max_layout(rp)
 
     # =====================================================================
     # SERIALIZE + REBUILD CONTAINER
@@ -1422,11 +1497,24 @@ def main() -> int:
     # ---------------------------------------------------------------------
     rrp = re_root["patcher"]
     rmp = re_mb["patcher"]
-    assert_color(rrp["bgcolor"], ROOT_BG)
+    layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
+    deleted_ids = set(layout["deleted_boxes"])
+    assert "bgcolor" not in rrp
     assert_color(rmp["bgcolor"], BLACK)
     assert all(h["box"]["id"] != "obj-6" for h in rrp["boxes"])
-    assert top_box(rrp, "obj-7")["bgcolor"] == ["LCD Background"]
-    assert top_box(rrp, "obj-7")["rounded"] == USER_BLACK_PANEL_ROUNDED
+    assert all(h["box"]["id"] not in deleted_ids for h in rrp["boxes"])
+    assert [h["box"]["id"] for h in rrp["boxes"]] == layout["box_order"]
+    assert rrp["boxes"][-1]["box"]["id"] == "obj-7"
+    for l in rrp["lines"]:
+        pl = l["patchline"]
+        assert pl["source"][0] not in deleted_ids, pl
+        assert pl["destination"][0] not in deleted_ids, pl
+    re_panel_bg = top_box(rrp, "obj-7")
+    assert_color(re_panel_bg["bgcolor"], LCD_BG_FALLBACK)
+    assert_color(re_panel_bg["bordercolor"], CLEAR)
+    assert re_panel_bg["saved_attribute_attributes"]["bgfillcolor"]["expression"] == "themecolor.live_lcd_bg"
+    assert re_panel_bg["rounded"] == USER_BLACK_PANEL_ROUNDED
+    assert re_panel_bg.get("background") == 1
     assert_color(top_box(rrp, "obj-4")["needlecolor"], NEEDLE_GREY)
     assert_color(top_box(rrp, "obj-4")["activedialcolor"], CYAN)
 
@@ -1441,12 +1529,7 @@ def main() -> int:
     for sub in nested_mb:
         assert_color(sub.get("bgcolor"), BLACK)
 
-    cover_p = top_box(rrp, "obj-80")["patcher"]
-    for bid in ("obj-1", "obj-53"):
-        assert_color(top_box(cover_p, bid)["bgcolor"], BLACK)
-        assert_color(top_box(cover_p, bid)["bordercolor"], CLEAR)
-    assert_color(top_box(cover_p, "obj-63")["bgcolor"], ROOT_BG)
-    assert_color(top_box(cover_p, "obj-63")["bordercolor"], CLEAR)
+    assert all(h["box"]["id"] != "obj-80" for h in rrp["boxes"])
 
     # All comments readable white 0.6 on the dark background.
     for label, patcher in (("root", rrp), ("mapbutton", rmp)):
@@ -1454,36 +1537,8 @@ def main() -> int:
             if box.get("maxclass") == "comment":
                 assert_color(box.get("textcolor"), WHITE_60)
 
-    re_bypass = [
-        h["box"]
-        for h in rrp["boxes"]
-        if h["box"].get("maxclass") == "live.text"
-        and h["box"].get("varname", "").startswith("Bypass ")
-    ]
-    assert len(re_bypass) == 8
-    for box in re_bypass:
-        for key in (
-            "activebgcolor",
-            "activebgoncolor",
-            "bgcolor",
-            "bgoncolor",
-            "bordercolor",
-            "focusbordercolor",
-        ):
-            assert_color(box[key], CLEAR)
-        assert_color(box["activetextoncolor"], YELLOW)
-        assert_color(box["activetextcolor"], WHITE_60)
-        assert_color(box["textcolor"], WHITE_60)
-
-    re_toggles = [
-        h["box"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.toggle"
-    ]
-    assert len(re_toggles) == 8
-    for box in re_toggles:
-        assert_color(box["bgcolor"], WHITE_30)
-        assert_color(box["bgoncolor"], WHITE_30)
-        assert_color(box["activebgcolor"], WHITE_30)
-        assert_color(box["activebgoncolor"], YELLOW)
+    assert all(h["box"]["id"] != "obj-14" for h in rrp["boxes"])
+    assert all(h["box"]["id"] != "obj-69" for h in rrp["boxes"])
 
     re_curves = [
         h["box"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"
@@ -1499,20 +1554,6 @@ def main() -> int:
         assert_color(box["tricolor2"], MUTED_GREY)
         assert_color(box["activebgcolor"], CLEAR)
 
-    re_tab = top_box(rrp, "obj-56")
-    for key in (
-        "bgcolor",
-        "bgoncolor",
-        "activebgcolor",
-        "activebgoncolor",
-        "bordercolor",
-        "focusbordercolor",
-    ):
-        assert_color(re_tab[key], CLEAR)
-    assert_color(re_tab["textcolor"], WHITE_60)
-    assert_color(re_tab["activetextcolor"], YELLOW)
-    assert_color(re_tab["activetextoncolor"], YELLOW)
-
     re_root_grad = top_box(rrp, "obj-181")
     assert_color(re_root_grad["bgcolor"], YELLOW_GRADIENT)
     assert_color(re_root_grad["bgcolor2"], BLACK)
@@ -1521,17 +1562,25 @@ def main() -> int:
     assert_color(re_root_grad["bgfillcolor_color2"], BLACK)
     assert top_box(rrp, "obj-9")["text"] == MSG_ROOT_BG
 
-    # User positioning/layout edits survived serialization.
-    re_dial = top_box(rrp, "obj-4")
-    assert re_dial["patching_rect"] == USER_DIAL_PATCHING_RECT, re_dial["patching_rect"]
-    assert re_dial["presentation_rect"] == USER_DIAL_PRESENTATION_RECT, re_dial["presentation_rect"]
+    # User positioning/layout edits from the latest Max save survived.
     assert not any(h["box"]["id"] == "obj-6" for h in rrp["boxes"])
+    for bid, rect in layout["presentation_rects"].items():
+        if bid in deleted_ids:
+            continue
+        assert top_box(rrp, bid)["presentation_rect"] == rect, bid
+    re_dial = top_box(rrp, "obj-4")
+    assert re_dial["patching_rect"] == layout["box_attrs"]["obj-4"]["patching_rect"]
+    assert re_dial["presentation_rect"] == layout["box_attrs"]["obj-4"]["presentation_rect"]
     re_panel = top_box(rrp, "obj-7")
-    assert re_panel["patching_rect"] == [985.597168, 578.400024, 276.0, 162.0]
-    assert re_panel["presentation_rect"] == USER_BLACK_PANEL_PRESENTATION_RECT
+    assert re_panel["patching_rect"] == layout["box_attrs"]["obj-7"]["patching_rect"]
+    assert re_panel["presentation_rect"] == layout["box_attrs"]["obj-7"]["presentation_rect"]
     assert re_panel["rounded"] == USER_BLACK_PANEL_ROUNDED
-    assert re_panel["bgcolor"] == ["LCD Background"]
-    assert top_box(rrp, "obj-80").get("hidden") == 1
+    assert re_panel.get("background") == 1
+    assert_color(re_panel["bgcolor"], LCD_BG_FALLBACK)
+    assert re_panel["saved_attribute_attributes"]["bgfillcolor"]["expression"] == "themecolor.live_lcd_bg"
+    for key in ("devicewidth", "openrect", "rect", "openrectmode", "openinpresentation"):
+        assert rrp.get(key) == layout["root_attrs"][key], key
+    assert rrp["parameters"] == layout["parameters"]
 
     # MapButton X (unmap): yellow outline/glyph on transparent, black on yellow.
     re_x = top_box(rmp, "obj-15")
@@ -1606,8 +1655,8 @@ def main() -> int:
     #   * MapButton bpatcher (Map/X + Min/Max): every control accent/stroke/
     #     text uses LCD Text / Icon yellow, with LCD Background dark fills and
     #     dark text on yellow.
-    #   * Root controls keep neutral text and Variant blue accents; only
-    #     state highlights (active toggle/tab) use LCD Text / Icon yellow.
+    #   * Root controls keep neutral text and Variant blue accents; the
+    #     bypass/toggle/tab controls removed in Max remain deleted.
     allowed_root_dyn = {
         DYN_YELLOW, DYN_BLUE, DYN_DARK, DYN_DEVICE_BG, DYN_TEXT, DYN_INACTIVE,
     }
@@ -1672,33 +1721,8 @@ def main() -> int:
         return out
 
     # Root control text/accents are restored to neutral/blue (not yellow).
-    bypass = [
-        h["box"]["id"] for h in rrp["boxes"]
-        if h["box"].get("maxclass") == "live.text"
-        and h["box"].get("varname", "").startswith("Bypass ")
-    ]
-    toggles = [h["box"]["id"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.toggle"]
     curves = [h["box"]["id"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"]
-    assert len(bypass) == 8 and len(toggles) == 8 and len(curves) == 8
-    assert colour_attrs_targeting(rrp, bypass) == {
-        "bgcolor": DYN_DARK,
-        "bgoncolor": DYN_DARK,
-        "activebgcolor": DYN_DARK,
-        "activebgoncolor": DYN_DARK,
-        "bordercolor": DYN_DARK,
-        "focusbordercolor": DYN_YELLOW,
-        "textcolor": DYN_TEXT,
-        "activetextcolor": DYN_TEXT,
-        "activetextoncolor": DYN_YELLOW,
-    }
-    assert colour_attrs_targeting(rrp, toggles) == {
-        "bgcolor": DYN_DARK,
-        "bgoncolor": DYN_DARK,
-        "activebgcolor": DYN_YELLOW,
-        "activebgoncolor": DYN_YELLOW,
-        "bordercolor": DYN_TEXT,
-        "focusbordercolor": DYN_YELLOW,
-    }
+    assert len(curves) == 8
     assert colour_attrs_targeting(rrp, curves) == {
         "bgcolor": DYN_DARK,
         "activebgcolor": DYN_DARK,
@@ -1721,22 +1745,9 @@ def main() -> int:
         "bordercolor": DYN_TEXT,
         "focusbordercolor": DYN_BLUE,
     }
-    assert colour_attrs_targeting(rrp, ["obj-56"]) == {
-        "bgcolor": DYN_DARK,
-        "bgoncolor": DYN_DARK,
-        "activebgcolor": DYN_DARK,
-        "activebgoncolor": DYN_DARK,
-        "bordercolor": DYN_DARK,
-        "focusbordercolor": DYN_TEXT,
-        "textcolor": DYN_TEXT,
-        "activetextcolor": DYN_YELLOW,
-        "activetextoncolor": DYN_YELLOW,
-    }
-    assert colour_attrs_targeting(rrp, ["obj-7"]) == {
-        "bgcolor": DYN_DARK,
-        "bordercolor": DYN_DARK,
-    }
+    assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
     assert not any(h["box"]["id"] == "obj-6" for h in rrp["boxes"])
+    assert all(h["box"]["id"] not in deleted_ids for h in rrp["boxes"])
 
     # MapButton bpatcher: Map, X and Min/Max controls are all LCD Text / Icon
     # yellow on dark LCD Background, with dark text on yellow fills.
