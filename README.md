@@ -10,9 +10,12 @@ MultiMap control device from Max for Live Essentials).
   - `MultiMapMod.SlotStore.js`: per-slot target resolution and label formatting
   - `stringFormat.js`: per-slot display text formatter (custom label aware)
 - `base/MultiMapMod.before-redesign.amxd` — base device snapshot used by the build
+- `base/UserLayout.json` — user Max-saved layout/parameter/control deletion snapshot
+- `base/multimap-unmap.svg` — native Envelope Follower unmap X icon
 - `tools/build_multimapmod.py` — assembles `dist/MultiMapMod.amxd` from the base
-  device and `src/` JavaScript files
+  device, layout snapshot and `src/` JavaScript files
 - `dist/MultiMapMod.amxd` — built device, copied to Ableton's User Library for use
+- `tests/test_display_labels.js` — JSC tests for custom mapping labels
 
 ## Build
 
@@ -20,10 +23,10 @@ MultiMap control device from Max for Live Essentials).
 python3 tools/build_multimapmod.py
 ```
 
-The build reads the base `.amxd`, embeds the three JS files, patches the root and
-MapButton patchers (hidden registry pattr, slot metadata handling, label
-formatter inlet, device-local send/receive names), and writes
-`dist/MultiMapMod.amxd`.
+The build reads the base `.amxd`, embeds the JS files and unmap SVG, applies
+the saved layout and styling, patches the root and MapButton patchers, and
+writes `dist/MultiMapMod.amxd`. Output is deterministic (fixed metadata
+timestamps), so rebuilding without source changes does not create a dirty diff.
 
 ## Deploy
 
@@ -102,13 +105,7 @@ any track event or observer confirmation arrives.
 
 ## Branches
 
-- `main` — baseline working device state
-- `TrackReorder` — `live.remote~` uses native Persistent Mapping and is
-  explicitly re-targeted through a dedicated non-zero `id <n>` reassert outlet
-  on every track-list/selected-track event; legacy/internal `id 0` clears are
-  filtered out at all times, while only the explicit Unmap/X path (`obj-14`)
-  can clear the remote target and native persistence. A root `live.observer`
-  on `tracks`/`return_tracks` broadcasts track-list changes (event-driven, no
-  polling) so labels/registry paths refresh.
-- `Recolour` — colour scheme aligned with Ableton's native Max for Live devices
-  (Envelope Follower / LFO as references)
+- `main` — current merged device (Recolour styling/layout + TrackReorder
+  event-driven recovery + custom labels + hidden one-click SVG Unmap icon)
+- `TrackReorder` — historical branch (merged into `main`)
+- `Recolour` — historical branch (merged into `main`)
