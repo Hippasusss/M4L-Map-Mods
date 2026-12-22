@@ -95,6 +95,11 @@ Keeping X in button mode and only sending it visibility/active messages
 prevents UI refreshes or a transient observer `id 0` from programmatically
 clearing the mapping.
 
+If a mapped target is permanently deleted (for example its track is removed),
+the failed track-list resolution starts a short 4 x 250 ms retry and then
+clears the slot's hub record, resets the Map button back to its unmapped text
+and colours, clears the observer id, and hides the Unmap icon.
+
 Caveat: relocating stored paths/labels still depends on Live emitting a change
 notification for the `tracks` / `return_tracks` child list or selected track
 when tracks are dragged (the documented LOM behavior). If a specific Live

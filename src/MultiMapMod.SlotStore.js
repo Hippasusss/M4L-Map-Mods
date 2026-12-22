@@ -34,6 +34,8 @@ var pendingMapId = 0;
 var pendingObsId = -1;
 var pendingRaw = null;
 var retryOn = false;
+var retryAttempts = 0;
+var retryMaxAttempts = 20;
 var bootArmed = false;
 
 function safeCall(name, fn, args) {
@@ -102,8 +104,14 @@ function trackTaskTick() {
     // A track move can invalidate live.remote~'s binding even when the
     // parameter id and saved path still resolve. Always reassert the
     // resolved non-zero target on a track-list event, not only when the
-    // stored path string changed.
-    if (attemptResolve(true)) cancelRetry();
+    // stored path string changed. If the target cannot be found after a
+    // track-list change (e.g. its track was deleted), retry briefly and then
+    // clear the now-dead mapping and reset the Map button UI.
+    if (attemptResolve(true)) {
+        cancelRetry();
+    } else {
+        startRetry(4, 250);
+    }
 }
 function obsRefreshTick() {
     if (!record) return;
@@ -449,12 +457,18 @@ function applyDisplay(rec) {
     }
 }
 
-function clearDisplay() {
+function clearDisplay(showMap) {
     if (displayOverrideShown || displayLabel.length) {
         outlet(3, "custom", "");
     }
     displayOverrideShown = false;
     displayLabel = "";
+    if (showMap) {
+        // Reset both the display/state text path and the p Mapping colour
+        // state path back to the unmapped "Map" state.
+        outlet(2, "text", "Map");
+        outlet(4, "Map");
+    }
 }
 
 function onHubState(enc) {
@@ -588,7 +602,9 @@ function onObserved(n) {
     if (record) {
         lastEmittedId = 0;
         clearDisplay(); // let the raw "text Map" clear the UI while retrying
-        startRetry();
+        // Keep an already-short track-loss retry window; otherwise use the
+        // bounded transient retry window.
+        if (!retryOn) startRetry();
     }
 }
 
@@ -599,6 +615,20 @@ function onUserUnmap() {
     lastEmittedId = 0;
     clearDisplay();
     hubClear();
+}
+
+// Target permanently gone after retries: clear the registry entry and fully
+// reset the Map button text/state/colours back to the unmapped appearance.
+function clearLostMapping() {
+    stopAll();
+    var hadRecord = !!record;
+    record = null;
+    lastTargetId = 0;
+    lastEmittedId = 0;
+    legacySeenId = 0;
+    clearDisplay(true);
+    outlet(0, "id", 0);
+    if (hadRecord) hubClear();
 }
 
 // ------------------------------------------------------------- resolution
@@ -992,14 +1022,23 @@ function retryTick() {
         cancelRetry();
         return;
     }
-    if (attemptResolve()) cancelRetry();
+    if (attemptResolve()) {
+        cancelRetry();
+        return;
+    }
+    retryAttempts++;
+    if (retryAttempts >= retryMaxAttempts) {
+        clearLostMapping();
+    }
 }
 
-function startRetry() {
+function startRetry(attempts, interval) {
     if (!record) return;
     retryTask.cancel();
-    retryTask.interval = 500;
-    retryTask.repeat(20);
+    retryMaxAttempts = Number(attempts) > 0 ? Number(attempts) : 20;
+    retryAttempts = 0;
+    retryTask.interval = Number(interval) > 0 ? Number(interval) : 500;
+    retryTask.repeat(retryMaxAttempts);
     retryOn = true;
 }
 
