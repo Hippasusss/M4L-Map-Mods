@@ -733,6 +733,7 @@ def recolour_mapbutton(mp):
     map_btn["activetextoncolor"] = list(DARK_TEXT)
 
     # Min/Max live.numboxes: yellow mapping accent, readable on black.
+    # Their border/focus border stay transparent (no yellow outline).
     for bid in ("obj-20", "obj-26"):
         box = top_box(mp, bid)
         assert box["maxclass"] == "live.numbox"
@@ -742,11 +743,11 @@ def recolour_mapbutton(mp):
         set_color(
             box,
             "bordercolor",
-            YELLOW,
+            CLEAR,
             old=[0.27451, 0.294118, 0.309804, 1.0],
         )
         set_color(
-            box, "focusbordercolor", YELLOW, old=[1.0, 1.0, 1.0, 0.2]
+            box, "focusbordercolor", CLEAR, old=[1.0, 1.0, 1.0, 0.2]
         )
         set_color(box, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
         set_color(box, "tricolor2", YELLOW, old=MUTED_GREY)
@@ -1084,8 +1085,7 @@ def apply_theme_dynamic_mapbutton(mp):
     for bid, y in (("obj-20", 142), ("obj-26", 176)):
         add_msg(
             'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon"; '
-            'activetricolor "LCD Text / Icon"; activetricolor2 "LCD Text / Icon"; tricolor2 "LCD Text / Icon"; '
-            'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
+            'activetricolor "LCD Text / Icon"; activetricolor2 "LCD Text / Icon"; tricolor2 "LCD Text / Icon"',
             bid, y,
         )
 
@@ -1860,14 +1860,14 @@ def main() -> int:
     assert_color(re_map["activebgcolor"], CLEAR)
     assert tuple(re_map["activebgcolor"]) != tuple(YELLOW)
 
-    # Min/Max numboxes: all control accents/borders/text are yellow.
+    # Min/Max numboxes: yellow accents/text, transparent border.
     for bid in ("obj-20", "obj-26"):
         box = top_box(rmp, bid)
         assert_color(box["activebgcolor"], CLEAR)
         assert_color(box["activetricolor"], YELLOW)
         assert_color(box["activetricolor2"], YELLOW)
-        assert_color(box["bordercolor"], YELLOW)
-        assert_color(box["focusbordercolor"], YELLOW)
+        assert_color(box["bordercolor"], CLEAR)
+        assert_color(box["focusbordercolor"], CLEAR)
         assert_color(box["textcolor"], YELLOW)
         assert_color(box["tricolor2"], YELLOW)
 
@@ -2057,8 +2057,6 @@ def main() -> int:
             "activetricolor": DYN_YELLOW,
             "activetricolor2": DYN_YELLOW,
             "tricolor2": DYN_YELLOW,
-            "bordercolor": DYN_YELLOW,
-            "focusbordercolor": DYN_YELLOW,
         }, bid
     # State-transition subpatchers inside MapButton use yellow/dark only.
     for mr in ("p mapped", "p inactive", "p color", "p changeButtonStates", "p Mapping"):
