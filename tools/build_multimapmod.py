@@ -295,6 +295,7 @@ def main() -> int:
     s_reply_id = root_alloc.take(); ids_allocated.append(s_reply_id)
     d250_id = root_alloc.take(); ids_allocated.append(d250_id)
     lp_tracks_id = root_alloc.take(); ids_allocated.append(lp_tracks_id)
+    lp_seltrack_id = root_alloc.take(); ids_allocated.append(lp_seltrack_id)
     obs_tracks_id = root_alloc.take(); ids_allocated.append(obs_tracks_id)
     obs_return_id = root_alloc.take(); ids_allocated.append(obs_return_id)
     t_tracks_id = root_alloc.take(); ids_allocated.append(t_tracks_id)
@@ -346,6 +347,7 @@ def main() -> int:
     s_reply_box = newobj(s_reply_id, f"s {S_REPLY}", [540.0, 280.0, 160.0, 20.0])
     d250_box = newobj(d250_id, "delay 250", [94.0, 312.0, 64.0, 20.0])
     lp_tracks_box = newobj(lp_tracks_id, "live.path live_set", [330.0, 360.0, 130.0, 20.0], 1, 3, ["", "", ""])
+    lp_seltrack_box = newobj(lp_seltrack_id, "live.path live_set view selected_track", [330.0, 392.0, 250.0, 20.0], 1, 3, ["", "", ""])
     obs_tracks_box = newobj(obs_tracks_id, "live.observer tracks", [500.0, 330.0, 150.0, 20.0], 2, 2, ["", ""])
     obs_return_box = newobj(obs_return_id, "live.observer return_tracks", [500.0, 362.0, 180.0, 20.0], 2, 2, ["", ""])
     t_tracks_box = newobj(t_tracks_id, "t b", [720.0, 346.0, 32.0, 20.0], 1, 1, ["bang"])
@@ -360,6 +362,7 @@ def main() -> int:
             s_reply_box,
             d250_box,
             lp_tracks_box,
+            lp_seltrack_box,
             obs_tracks_box,
             obs_return_box,
             t_tracks_box,
@@ -383,6 +386,8 @@ def main() -> int:
             line(lp_tracks_id, 1, obs_return_id, 1),
             line(obs_tracks_id, 0, t_tracks_id, 0),
             line(obs_return_id, 0, t_tracks_id, 0),
+            # Selecting a track (e.g. while dragging it) also triggers a refresh
+            line(lp_seltrack_id, 1, t_tracks_id, 0),
             line(t_tracks_id, 0, s_tracks_id, 0),
         ]
     )
@@ -415,6 +420,7 @@ def main() -> int:
         ((lp_tracks_id, 1), (obs_return_id, 1)),
         ((obs_tracks_id, 0), (t_tracks_id, 0)),
         ((obs_return_id, 0), (t_tracks_id, 0)),
+        ((lp_seltrack_id, 1), (t_tracks_id, 0)),
         ((t_tracks_id, 0), (s_tracks_id, 0)),
     ]:
         assert required in root_cords, required

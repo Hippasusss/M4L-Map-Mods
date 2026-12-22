@@ -28,6 +28,7 @@ var mapTask = new Task(mapTaskTick, this);
 var obsTask = new Task(obsTaskTick, this);
 var rawTask = new Task(rawTaskTick, this);
 var trackTask = new Task(trackTaskTick, this);
+var obsRefreshTask = new Task(obsRefreshTick, this);
 var pendingMapId = 0;
 var pendingObsId = -1;
 var pendingRaw = null;
@@ -98,6 +99,16 @@ function rawTaskTick() {
 function trackTaskTick() {
     if (!record) return;
     if (attemptResolve()) cancelRetry();
+}
+function obsRefreshTick() {
+    if (!record) return;
+    if (attemptResolve()) cancelRetry();
+}
+function scheduleObsRefresh() {
+    if (!record) return;
+    obsRefreshTask.cancel();
+    obsRefreshTask.interval = 40;
+    obsRefreshTask.repeat(1);
 }
 function mapid() { safeCall("mapid", mapidImpl, [arrayfromargs(arguments)]); }
 function text() { scheduleRaw(arrayfromargs(arguments)); }
@@ -435,10 +446,12 @@ function onObserved(n) {
             return;
         }
         if (Number(record.id) === n) {
-            // Healthy target acknowledgement: no synchronous LiveAPI queries
-            // here, so mapping/observer chains are never delayed or re-entered.
+            // Observer confirmation / relocation notification. Do not query
+            // LiveAPI synchronously here; schedule a single deferred refresh so
+            // path changes (track moves) update the record and labels.
             applyDisplay(record);
             cancelRetry();
+            scheduleObsRefresh();
         } else {
             // The legacy observer announced some other id than the registry
             // record. If the registry record still resolves, trust it and
@@ -684,16 +697,23 @@ function sameRecord(a, b) {
 function identityMatches(cand, rec) {
     if (!cand || !rec) return false;
     if (rec.name && cand.name && String(rec.name) !== String(cand.name)) return false;
+    var sameTrackName = rec.trackName && cand.trackName && String(rec.trackName) === String(cand.trackName);
     if (Number(rec.trackId) > 0) {
-        if (!(Number(cand.trackId) > 0) || Number(rec.trackId) !== Number(cand.trackId)) return false;
+        if (!(Number(cand.trackId) > 0)) return false;
+        if (Number(rec.trackId) !== Number(cand.trackId)) {
+            // Some Live operations (track reorder) can invalidate/recreate a
+            // track handle. Allow a changed track id only when the track name
+            // and relative parameter identity still agree.
+            if (!sameTrackName) return false;
+        }
     }
     if (Number(rec.deviceId) > 0) {
         if (!(Number(cand.deviceId) > 0)) return false;
         if (Number(rec.deviceId) !== Number(cand.deviceId)) {
             // Allow a changed device id only when the same-named device sits
-            // on the same persistent track and the parameter name/index agree.
+            // on the same persistent/named track and the parameter agrees.
             var sameDeviceName = rec.deviceName && cand.deviceName && String(rec.deviceName) === String(cand.deviceName);
-            var sameTrack = Number(rec.trackId) > 0 && Number(rec.trackId) === Number(cand.trackId);
+            var sameTrack = (Number(rec.trackId) > 0 && Number(rec.trackId) === Number(cand.trackId)) || sameTrackName;
             if (!(sameDeviceName && sameTrack)) return false;
             if (rec.rel && cand.rel && String(rec.rel) !== String(cand.rel) && Number(rec.paramIndex) >= 0 && Number(cand.paramIndex) >= 0 && Number(rec.paramIndex) !== Number(cand.paramIndex)) return false;
             return true;
@@ -846,6 +866,10 @@ function attemptResolve() {
     var changed = !sameRecord(record, res);
     var pathChanged = record.path !== res.path;
     record = res;
+    if (pathChanged) {
+        post("MultiMapMod slot " + slotIndex + " relocated id=" + res.id +
+            " trackId=" + res.trackId + " path=" + res.path + "\n");
+    }
     if (changed) hubSet(record);
     applyDisplay(record);
     if (pathChanged || lastEmittedId !== Number(res.id)) {
@@ -878,5 +902,6 @@ function cancelRetry() {
 
 function stopAll() {
     trackTask.cancel();
+    obsRefreshTask.cancel();
     cancelRetry();
 }
