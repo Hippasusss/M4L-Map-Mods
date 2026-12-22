@@ -11,6 +11,9 @@ Changes vs the current working device:
   * previous refresh mechanism uses device-local ---mmmod_refresh names
   * root live.path/live.observer watches Song tracks/return_tracks and
     broadcasts ---mmmod_tracks (event-driven, no polling) to every slot
+  * live.remote~ uses native Persistent Mapping; legacy/internal "id 0"
+    clears are dropped, and only the explicit Unmap/X path (obj-14) can clear
+    the remote target
 """
 
 from __future__ import annotations
@@ -444,10 +447,6 @@ def main() -> int:
     remote_route_id = bp_alloc.take(); ids_allocated.append(remote_route_id)
     remote_sel_id = bp_alloc.take(); ids_allocated.append(remote_sel_id)
     remote_prepend_id = bp_alloc.take(); ids_allocated.append(remote_prepend_id)
-    remote_zero_msg_id = bp_alloc.take(); ids_allocated.append(remote_zero_msg_id)
-    remote_zero_gate_id = bp_alloc.take(); ids_allocated.append(remote_zero_gate_id)
-    remote_delay_id = bp_alloc.take(); ids_allocated.append(remote_delay_id)
-    remote_open_id = bp_alloc.take(); ids_allocated.append(remote_open_id)
 
     pm_inlet = inlet_box(pm_inlet_id, [1130.0, 23.0, 18.0, 18.0])
     js_box = newobj(js_id, f"js {SLOT_NAME}", [920.0, 176.0, 280.0, 20.0], 7, 5, ["", "", "", "", ""])
@@ -458,16 +457,6 @@ def main() -> int:
     remote_route_box = newobj(remote_route_id, "route id", [110.0, 640.0, 66.0, 20.0])
     remote_sel_box = newobj(remote_sel_id, "sel 0", [190.0, 640.0, 36.0, 20.0], 1, 2, ["", ""])
     remote_prepend_box = newobj(remote_prepend_id, "prepend id", [250.0, 632.0, 78.0, 20.0])
-    remote_zero_msg_box = {
-        "box": {
-            "fontname": "Arial Bold", "fontsize": 10.0, "id": remote_zero_msg_id,
-            "maxclass": "message", "numinlets": 2, "numoutlets": 1, "outlettype": [""],
-            "patching_rect": [190.0, 672.0, 50.0, 20.0], "style": "", "text": "id 0",
-        }
-    }
-    remote_zero_gate_box = newobj(remote_zero_gate_id, "gate", [270.0, 664.0, 34.0, 20.0], 2, 1, [""])
-    remote_delay_box = newobj(remote_delay_id, "delay 2200", [24.0, 706.0, 66.0, 20.0])
-    remote_open_box = newobj(remote_open_id, "t 1", [110.0, 706.0, 28.0, 20.0])
 
     # device-local refresh sender (existing box from previous fix)
     send_box = next(h["box"] for h in pm["boxes"] if h["box"]["id"] == "obj-283")
@@ -476,8 +465,7 @@ def main() -> int:
 
     pm["boxes"].extend(
         [pm_inlet, js_box, r_reply_box, s_hub_box, tb_unmap_box, r_tracks_box,
-         remote_route_box, remote_sel_box, remote_prepend_box, remote_zero_msg_box,
-         remote_zero_gate_box, remote_delay_box, remote_open_box]
+         remote_route_box, remote_sel_box, remote_prepend_box]
     )
 
     pm_boxes_by_id = {h["box"]["id"]: h["box"] for h in pm["boxes"]}
@@ -492,10 +480,17 @@ def main() -> int:
     assert pm_boxes_by_id["obj-9"]["maxclass"] == "outlet"
 
     # live.remote~ uses native Persistent Mapping. Its right inlet is fed by
-    # legacy id messages. Non-zero ids (new mappings / re-attachments) pass
-    # immediately; "id 0" (which would wipe the natively restored target) is
-    # blocked for the first 2.2 s of device start-up, then passed normally for
-    # real unmaps. This avoids the legacy load sequence clearing the mapping.
+    # legacy id messages from three sources (device load, bypass/value changes,
+    # and the observer/display chain). Those paths all emit "id 0" on internal
+    # or transient events, including when a mapped track is reordered, which
+    # would wipe the natively restored target. Route them through a filter that
+    # always passes non-zero mapping ids and always drops "id 0".
+    #
+    # The only legitimate remote clear is the user pressing Unmap/X. That
+    # button is the sole source of p Mapping's clear inlet -> obj-14 "id 0",
+    # so obj-14 is wired directly to live.remote~'s right inlet. This clears
+    # both the active remote target and its native persistent mapping without
+    # allowing any internal/transient id 0 through.
     remote_box = pm_boxes_by_id["obj-121"]
     assert remote_box["text"] == "live.remote~"
     remote_box.setdefault("saved_object_attributes", {})["_persistence"] = 1
@@ -514,16 +509,12 @@ def main() -> int:
     pm["lines"].extend(
         [
             line(remote_route_id, 0, remote_sel_id, 0),
-            # non-zero ids go straight through as "id N"
+            # non-zero ids go straight through as "id N"; sel 0's zero outlet
+            # is intentionally left unconnected so internal id 0 clears drop
             line(remote_sel_id, 1, remote_prepend_id, 0),
             line(remote_prepend_id, 0, "obj-121", 1),
-            # id 0 goes through the start-up zero gate
-            line(remote_sel_id, 0, remote_zero_msg_id, 0),
-            line(remote_zero_msg_id, 0, remote_zero_gate_id, 1),
-            line(remote_zero_gate_id, 0, "obj-121", 1),
-            line("obj-2", 0, remote_delay_id, 0),
-            line(remote_delay_id, 0, remote_open_id, 0),
-            line(remote_open_id, 0, remote_zero_gate_id, 0),
+            # explicit user Unmap/X (obj-14 is driven only by the clear inlet)
+            line("obj-14", 0, "obj-121", 1),
         ]
     )
 
@@ -571,15 +562,11 @@ def main() -> int:
         ((remote_route_id, 0), (remote_sel_id, 0)),
         ((remote_sel_id, 1), (remote_prepend_id, 0)),
         ((remote_prepend_id, 0), ("obj-121", 1)),
-        ((remote_sel_id, 0), (remote_zero_msg_id, 0)),
-        ((remote_zero_msg_id, 0), (remote_zero_gate_id, 1)),
-        ((remote_zero_gate_id, 0), ("obj-121", 1)),
         (("obj-13", 0), (remote_route_id, 0)),
         (("obj-55", 0), (remote_route_id, 0)),
         (("obj-64", 0), (remote_route_id, 0)),
-        (("obj-2", 0), (remote_delay_id, 0)),
-        ((remote_delay_id, 0), (remote_open_id, 0)),
-        ((remote_open_id, 0), (remote_zero_gate_id, 0)),
+        # explicit Unmap/X clear path only
+        (("obj-14", 0), ("obj-121", 1)),
         # raw display path untouched
         (("obj-84", 1), ("obj-15", 0)),
         (("obj-84", 1), ("obj-8", 0)),
@@ -593,6 +580,22 @@ def main() -> int:
         (("obj-282", 0), ("obj-283", 0)),
     ]:
         assert required in pm_cords, required
+
+    # Exactly two sources may drive live.remote~'s id inlet: non-zero mapped
+    # ids from the legacy filter, and the explicit Unmap/X path (obj-14).
+    remote_id_sources = sorted(
+        c[0] for c in pm_cords if c[1] == ("obj-121", 1)
+    )
+    assert remote_id_sources == sorted([(remote_prepend_id, 0), ("obj-14", 0)]), remote_id_sources
+    # Internal id 0 branch must stay disconnected: sel 0 outlet 0 has no wires.
+    assert all(c[0] != (remote_sel_id, 0) for c in pm_cords), "internal id 0 must be dropped"
+    # No legacy/startup timer may open a zero gate on live.remote~.
+    pm_text = json.dumps(pm)
+    assert "delay 2200" not in pm_text
+
+    # obj-14 "id 0" must be driven only from the Unmap/X clear inlet chain.
+    obj14_sources = sorted(c[0] for c in pm_cords if c[1] == ("obj-14", 0))
+    assert obj14_sources == [("obj-7", 1)], obj14_sources
 
     assert js_box["box"]["numinlets"] == 7
     js_inlets = sorted(c[1][1] for c in pm_cords if c[1][0] == js_id)
