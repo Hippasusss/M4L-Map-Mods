@@ -1,0 +1,861 @@
+autowatch = 1;
+inlets = 6;
+outlets = 5;
+
+// Per-slot mapping resolver for MultiMapMod.
+// Inputs (all merged into the single JS inlet):
+//   setindex <n>          slot number assigned by the root patcher
+//   state <n> <payload>   registry broadcast from the root hub
+//   mapid id <n>          freshly selected target (from patcher Map)
+//   id <n>                current/observed target (from live.observer)
+//   bang                  user pressed X / Unmap
+// Outputs:
+//   outlet 0: "id <n>"    target id for live.observer's right inlet
+//   outlet 1: hub commands (set / clear)
+
+var slotIndex = 0;
+var record = null;
+var pendingStates = {};
+var lastEmittedId = 0;
+var lastTargetId = 0;
+var registryLoaded = false;
+var legacySeenId = 0;
+
+var retryTask = new Task(retryTick, this);
+var bootTask = new Task(bootFallback, this);
+var mapTask = new Task(mapTaskTick, this);
+var obsTask = new Task(obsTaskTick, this);
+var rawTask = new Task(rawTaskTick, this);
+var pendingMapId = 0;
+var pendingObsId = -1;
+var pendingRaw = null;
+var retryOn = false;
+var bootArmed = false;
+
+function safeCall(name, fn, args) {
+    try {
+        return fn.apply(null, args);
+    } catch (e) {
+        post("MultiMapMod slot " + slotIndex + " " + name + " error: " + e + "\n");
+        return undefined;
+    }
+}
+
+// Six separate inlets (left to right):
+//   0 raw getParamInfo text, 1 live.observer output, 2 patcher Map output,
+//   3 unmap bang, 4 hub state, 5 slot index.
+function setindex(n) { safeCall("setindex", setindexImpl, [n]); }
+function state(slot, enc) { safeCall("state", stateImpl, [slot, enc]); }
+function scheduleMap(n) {
+    pendingMapId = Number(n);
+    mapTask.cancel();
+    mapTask.interval = 30;
+    mapTask.repeat(1);
+}
+function scheduleObs(n) {
+    pendingObsId = Number(n);
+    obsTask.cancel();
+    obsTask.interval = 30;
+    obsTask.repeat(1);
+}
+function scheduleRaw(a) {
+    pendingRaw = a;
+    rawTask.cancel();
+    rawTask.interval = 10;
+    rawTask.repeat(1);
+}
+function mapTaskTick() {
+    if (pendingMapId > 0) {
+        var n = pendingMapId;
+        pendingMapId = 0;
+        safeCall("mapid", onNewMap, [n]);
+    }
+}
+function obsTaskTick() {
+    if (pendingObsId >= 0) {
+        var n = pendingObsId;
+        pendingObsId = -1;
+        safeCall("id", onObserved, [n]);
+    }
+}
+function rawTaskTick() {
+    if (pendingRaw !== null) {
+        var a = pendingRaw;
+        pendingRaw = null;
+        safeCall("text", handleRawText, [a]);
+    }
+}
+function mapid() { safeCall("mapid", mapidImpl, [arrayfromargs(arguments)]); }
+function text() { scheduleRaw(arrayfromargs(arguments)); }
+function rawtext() { scheduleRaw(arrayfromargs(arguments)); }
+function id(n) {
+    if (inlet === 2) scheduleMap(n);
+    else scheduleObs(n);
+}
+function msg_int(n) {
+    if (inlet === 2) scheduleMap(n);
+    else scheduleObs(n);
+}
+function msg_float(n) {
+    if (inlet === 2) scheduleMap(n);
+    else scheduleObs(n);
+}
+function list() { safeCall("list in" + inlet, listImpl, [arrayfromargs(arguments)]); }
+function anything() { safeCall("anything in" + inlet, anythingImpl, [arrayfromargs(arguments)]); }
+function bang() { safeCall("bang", bangImpl, []); }
+
+function setindexImpl(n) {
+    slotIndex = Number(n);
+    if (!bootArmed && slotIndex > 0) {
+        bootArmed = true;
+        bootTask.interval = 400;
+        bootTask.repeat(2);
+        outlet(1, "mmmodquery", String(slotIndex));
+    }
+    var key = String(slotIndex);
+    if (pendingStates.hasOwnProperty(key)) {
+        var enc = pendingStates[key];
+        delete pendingStates[key];
+        onHubState(enc);
+    }
+}
+
+function stateImpl(slot, enc) {
+    var key = String(slot);
+    if (slotIndex === 0) {
+        pendingStates[key] = String(enc);
+        return;
+    }
+    if (key !== String(slotIndex)) return;
+    onHubState(String(enc));
+}
+
+function mapidImpl(a) {
+    var n = extractId(a);
+    if (n > 0) onNewMap(n);
+}
+
+function idImpl(n) {
+    onObserved(Number(n));
+}
+
+function parseIdArgs(a) {
+    if (!a || !a.length) return 0;
+    if (String(a[0]) === "id") return a.length >= 2 ? Number(a[1]) : 0;
+    return Number(a[0]);
+}
+
+function dispatchTextArgs(a) {
+    if (!a || !a.length) return;
+    if (String(a[0]) === "text") scheduleRaw(a.slice(1));
+    else scheduleRaw(a);
+}
+
+function dispatchStateArgs(a) {
+    if (!a || !a.length) return;
+    if (String(a[0]) === "state") stateImpl(a[1], a[2]);
+    else stateImpl(a[0], a[1]);
+}
+
+function dispatchIndexArgs(a) {
+    if (!a || !a.length) return;
+    if (String(a[0]) === "setindex") setindexImpl(a[1]);
+    else setindexImpl(a[0]);
+}
+
+function listImpl(a) {
+    if (!a.length) return;
+    switch (inlet) {
+        case 0: dispatchTextArgs(a); break;
+        case 1: scheduleObs(parseIdArgs(a)); break;
+        case 2: var n = parseIdArgs(a); if (n > 0) scheduleMap(n); break;
+        case 3: onUserUnmap(); break;
+        case 4: dispatchStateArgs(a); break;
+        case 5: dispatchIndexArgs(a); break;
+    }
+}
+
+function anythingImpl(a) {
+    if (!a.length) return;
+    switch (inlet) {
+        case 0: dispatchTextArgs(a); break;
+        case 1: scheduleObs(parseIdArgs(a)); break;
+        case 2: var n = parseIdArgs(a); if (n > 0) scheduleMap(n); break;
+        case 4: dispatchStateArgs(a); break;
+        case 5: dispatchIndexArgs(a); break;
+    }
+}
+
+function rawtextImpl(a) {
+    handleRawText(a);
+}
+
+// Tap of the raw getParamInfo display message. It is deferred into this JS
+// object, so it runs just after the raw text has reached the UI. Recompute the
+// custom label from the raw parameter name and a fresh target lookup; if it
+// applies, send it immediately so the generic raw name cannot win.
+function handleRawText(a) {
+    var raw = a && a.length ? a.join(" ") : "";
+    if (raw.indexOf("text ") === 0) raw = raw.substring(5);
+    if (raw === "Map") {
+        clearDisplay();
+        return;
+    }
+    if (!raw) return;
+
+    var rec = record;
+    var needsLookup = !rec || !rec.trackName ||
+        (Number(rec.paramIndex) === 0 && !rec.deviceName);
+    if (needsLookup && lastTargetId > 0) {
+        var fresh = metaFromId(lastTargetId);
+        if (fresh) {
+            rec = fresh;
+            record = fresh;
+            if (slotIndex > 0) hubSet(record);
+        }
+    }
+
+    var label = computeDisplayLabel(rec, raw);
+    if (label) {
+        var changed = (String(label) !== displayLabel);
+        displayLabel = String(label);
+        displayOverrideShown = true;
+        if (changed) {
+            outlet(3, "custom", displayLabel); // future raw names use this label
+            sendDisplayLabel();                // override the raw name just shown
+        }
+    } else {
+        clearDisplay();
+    }
+}
+
+// Unmap button path (obj-14 -> t b -> bang)
+function bangImpl() {
+    onUserUnmap();
+}
+
+function extractId(a) {
+    if (!a || !a.length) return 0;
+    if (String(a[0]) === "id" && a.length >= 2) return Number(a[1]);
+    return Number(a[0]);
+}
+
+// ---------------------------------------------------------------- hub I/O
+
+function hubSet(rec) {
+    if (slotIndex <= 0 || !rec) return;
+    try {
+        outlet(1, "mmmodset", String(slotIndex), encodeURIComponent(JSON.stringify(rec)));
+    } catch (e) {
+        post("MultiMapMod slot " + slotIndex + ": could not encode record: " + e + "\n");
+    }
+}
+
+function hubClear() {
+    if (slotIndex > 0) outlet(1, "mmmodclear", String(slotIndex));
+}
+
+// ------------------------------------------------------------ display label
+
+var displayOverrideShown = false;
+var displayLabel = "";
+
+function computeDisplayLabel(rec, rawOverride) {
+    if (!rec) return "";
+    var raw = rawOverride !== undefined && rawOverride !== null && String(rawOverride).length
+        ? String(rawOverride)
+        : (rec.name ? String(rec.name) : "");
+    var track = rec.trackName ? String(rec.trackName) : "";
+    var rel = rec.rel ? String(rec.rel) : "";
+    var path = rec.path ? String(rec.path) : "";
+
+    // Mixer track activator ("Speaker On" / Track Activator): show track name.
+    var isActivator = (rel === "mixer_device track_activator") ||
+        /(^| )mixer_device track_activator$/.test(path) ||
+        raw === "Track Activator" || raw === "Speaker On";
+    if (isActivator) {
+        return track ? track : false;
+    }
+
+    // Device activator (parameters[0], normally named "Device On"):
+    // show "Track Name | Device Name".
+    var isDeviceOn = Number(rec.deviceId) > 0 &&
+        Number(rec.paramIndex) === 0 &&
+        (raw.toLowerCase() === "device on" || /(^|[^a-z])on([^a-z]|$)/i.test(raw));
+    if (isDeviceOn) {
+        var dev = rec.deviceName ? String(rec.deviceName) : "";
+        if (track && dev) return track + " | " + dev;
+        if (track) return track;
+        if (dev) return dev;
+    }
+    return false;
+}
+
+function sendDisplayLabel() {
+    if (!displayOverrideShown || !displayLabel) return;
+    outlet(2, "text", displayLabel); // "text <label>" -> zl compare (mapped state)
+    outlet(4, displayLabel);         // bare "<label>" -> p setText (live.text display)
+}
+
+function applyDisplay(rec) {
+    var label = computeDisplayLabel(rec);
+    if (label) {
+        var s = String(label);
+        if (!displayOverrideShown || s !== displayLabel) {
+            displayLabel = s;
+            displayOverrideShown = true;
+            // Tell the per-slot stringFormat.js which label to output whenever
+            // the raw getParamInfo text arrives, and update the text once.
+            outlet(3, "custom", displayLabel);
+            sendDisplayLabel();
+        }
+    } else {
+        clearDisplay();
+    }
+}
+
+function clearDisplay() {
+    if (displayOverrideShown || displayLabel.length) {
+        outlet(3, "custom", "");
+    }
+    displayOverrideShown = false;
+    displayLabel = "";
+}
+
+function onHubState(enc) {
+    registryLoaded = true;
+    if (enc === "-") {
+        // The registry has no record for this slot. If a legacy observer
+        // already announced a target during this load, migrate it into the
+        // new registry. If a local migration already happened, re-send it.
+        if (record) {
+            hubSet(record);
+            applyDisplay(record);
+        } else if (legacySeenId > 0) {
+            var migrated = metaFromId(legacySeenId);
+            if (migrated) {
+                record = migrated;
+                lastEmittedId = legacySeenId;
+                hubSet(record);
+                applyDisplay(record);
+            } else {
+                clearDisplay();
+            }
+        } else {
+            clearDisplay();
+        }
+        return;
+    }
+    try {
+        var rec = JSON.parse(decodeURIComponent(enc));
+        if (!rec || typeof rec !== "object") return;
+        record = rec;
+        if (Number(rec.id) > 0) lastTargetId = Number(rec.id);
+        legacySeenId = 0;
+        lastEmittedId = 0;
+        cancelRetry();
+        if (!attemptResolve()) {
+            clearDisplay();
+            startRetry();
+        } else {
+        }
+    } catch (e) {
+        post("MultiMapMod slot " + slotIndex + ": bad stored record: " + e + "\n");
+    }
+}
+
+function migrateLegacy(n) {
+    var migrated = metaFromId(n);
+    if (migrated) {
+        record = migrated;
+        lastTargetId = n;
+        lastEmittedId = n;
+        hubSet(record);
+        applyDisplay(record);
+    }
+}
+
+function bootFallback() {
+    if (slotIndex > 0) outlet(1, "mmmodquery", String(slotIndex));
+    if (registryLoaded) return;
+    registryLoaded = true;
+    if (!record && legacySeenId > 0) migrateLegacy(legacySeenId);
+}
+
+// -------------------------------------------------------------- main events
+
+function onNewMap(n) {
+    n = Number(n);
+    if (!(n > 0)) return;
+    lastTargetId = n;
+    cancelRetry();
+    var rec = metaFromId(n);
+    record = rec ? rec : minimalRecord(n);
+    registryLoaded = true;
+    legacySeenId = 0;
+    hubSet(record);
+    if (rec) applyDisplay(record); else clearDisplay();
+    lastEmittedId = n; // the legacy observer path already received this id
+    if (!rec) startRetry();
+}
+
+function onObserved(n) {
+    n = Number(n);
+    if (n > 0) {
+        lastTargetId = n;
+        lastEmittedId = n;
+        if (!record) {
+            // Do not migrate until the registry has been read: during load
+            // the authoritative pattr state arrives shortly after init.
+            if (!registryLoaded) {
+                legacySeenId = n;
+                return;
+            }
+            migrateLegacy(n);
+            return;
+        }
+        if (Number(record.id) === n) {
+            // Healthy target acknowledgement: no synchronous LiveAPI queries
+            // here, so mapping/observer chains are never delayed or re-entered.
+            applyDisplay(record);
+            cancelRetry();
+        } else {
+            // The legacy observer announced some other id than the registry
+            // record. If the registry record still resolves, trust it and
+            // re-assert it. If it is dead (e.g. stale state from an earlier
+            // build), heal the registry from the valid legacy observer id.
+            lastEmittedId = 0;
+            if (!attemptResolve()) {
+                var adopted = metaFromId(n);
+                record = adopted ? adopted : minimalRecord(n);
+                lastTargetId = n;
+                lastEmittedId = n;
+                hubSet(record);
+                cancelRetry();
+                if (adopted) {
+                    applyDisplay(record);
+                } else {
+                    clearDisplay();
+                    startRetry();
+                }
+            }
+        }
+        return;
+    }
+
+    // id 0: the target vanished or was temporarily invalidated.
+    // Do not discard the stored record; try to re-resolve it.
+    if (record) {
+        lastEmittedId = 0;
+        clearDisplay(); // let the raw "text Map" clear the UI while retrying
+        startRetry();
+    }
+}
+
+function onUserUnmap() {
+    stopAll();
+    record = null;
+    lastTargetId = 0;
+    lastEmittedId = 0;
+    clearDisplay();
+    hubClear();
+}
+
+// ------------------------------------------------------------- resolution
+
+function toText(v) {
+    if (v === undefined || v === null) return "";
+    if (typeof v === "string") return v;
+    if (Object.prototype.toString.call(v) === "[object String]") return String(v);
+    if (v.length !== undefined) return v.length ? toText(v[0]) : "";
+    return String(v);
+}
+
+function apiIsValid(api) {
+    if (!api) return false;
+    try {
+        // LiveAPI.id is reliable across Max versions; .valid is not always
+        // exposed to classic [js] objects.
+        return Number(api.id) > 0;
+    } catch (e) {
+        return false;
+    }
+}
+
+function apiString(api, prop) {
+    if (!apiIsValid(api)) return "";
+    try {
+        return toText(api.getstring(prop));
+    } catch (e) {
+        return "";
+    }
+}
+
+function apiPath(api) {
+    if (!apiIsValid(api)) return "";
+    try {
+        var p = api.unquotedpath;
+        if (p !== undefined && p !== null && String(p).length) return String(p);
+    } catch (e) {}
+    try {
+        var q = api.path;
+        if (q !== undefined && q !== null) return String(q);
+    } catch (e) {}
+    return "";
+}
+
+function apiFromId(id) {
+    id = Number(id);
+    if (!(id > 0)) return null;
+    try {
+        var api = new LiveAPI(null, "id " + id);
+        if (apiIsValid(api) && Number(api.id) === id) return api;
+    } catch (e) {}
+    return null;
+}
+
+function metaFromApi(api, forcedId) {
+    if (!apiIsValid(api)) return null;
+    var id = forcedId;
+    try {
+        if (id === undefined) id = Number(api.id);
+    } catch (e) {
+        return null;
+    }
+    id = Number(id);
+    if (!(id > 0)) return null;
+    try {
+        if (Number(api.id) !== id) return null;
+    } catch (e) {
+        return null;
+    }
+    var path = apiPath(api);
+    var name = apiString(api, "name");
+    if (!path || !name) return null;
+    return makeRecord(id, path, name);
+}
+
+function metaFromId(id) {
+    var api = apiFromId(id);
+    if (!api) return null;
+    return metaFromApi(api, Number(id));
+}
+
+function metaFromPath(path) {
+    if (!path) return null;
+    try {
+        var api = new LiveAPI(null, path);
+        var id = Number(api.id);
+        if (!(id > 0)) return null;
+        return metaFromApi(api, id);
+    } catch (e) {
+        return null;
+    }
+}
+
+function isNumberToken(s) {
+    return /^[0-9]+$/.test(String(s));
+}
+
+function parsePath(path) {
+    var out = {
+        trackPrefix: "",
+        trackId: 0,
+        trackName: "",
+        rel: "",
+        devRel: "",
+        deviceId: 0,
+        deviceName: "",
+        paramIndex: -1
+    };
+    if (!path) return out;
+    var tok = String(path).split(" ");
+    if (tok[0] !== "live_set") {
+        out.rel = String(path);
+        return out;
+    }
+    var start = 0;
+    if (tok[1] === "tracks" && tok.length >= 3 && isNumberToken(tok[2])) {
+        out.trackPrefix = "live_set tracks " + tok[2];
+        start = 3;
+    } else if (tok[1] === "return_tracks" && tok.length >= 3 && isNumberToken(tok[2])) {
+        out.trackPrefix = "live_set return_tracks " + tok[2];
+        start = 3;
+    } else if (tok[1] === "master_track") {
+        out.trackPrefix = "live_set master_track";
+        start = 2;
+    } else {
+        out.rel = String(path);
+        return out;
+    }
+    out.rel = tok.slice(start).join(" ");
+    var t = apiFromPath(out.trackPrefix);
+    if (t) {
+        out.trackId = Number(t.id);
+        out.trackName = apiString(t, "name");
+    }
+    var relTok = out.rel.split(" ");
+    for (var i = relTok.length - 2; i >= 0; i--) {
+        if (relTok[i] === "parameters" && isNumberToken(relTok[i + 1])) {
+            out.paramIndex = Number(relTok[i + 1]);
+            out.devRel = relTok.slice(0, i).join(" ");
+            if (out.trackPrefix && out.devRel) {
+                var d = apiFromPath(out.trackPrefix + " " + out.devRel);
+                if (d) {
+                    out.deviceId = Number(d.id);
+                    out.deviceName = apiString(d, "name");
+                }
+            }
+            break;
+        }
+    }
+    return out;
+}
+
+function apiFromPath(path) {
+    if (!path) return null;
+    try {
+        var api = new LiveAPI(null, path);
+        if (apiIsValid(api) && Number(api.id) > 0) return api;
+    } catch (e) {}
+    return null;
+}
+
+function makeRecord(id, path, name) {
+    var m = parsePath(path);
+    return {
+        id: Number(id),
+        path: String(path),
+        name: String(name),
+        trackId: m.trackId,
+        trackName: m.trackName,
+        rel: m.rel,
+        devRel: m.devRel,
+        deviceId: m.deviceId,
+        deviceName: m.deviceName,
+        paramIndex: m.paramIndex
+    };
+}
+
+function minimalRecord(id) {
+    return {
+        id: Number(id),
+        path: "",
+        name: "",
+        trackId: 0,
+        trackName: "",
+        rel: "",
+        devRel: "",
+        deviceId: 0,
+        deviceName: "",
+        paramIndex: -1
+    };
+}
+
+function sameRecord(a, b) {
+    if (!a || !b) return false;
+    var keys = ["id", "path", "name", "trackId", "trackName", "rel", "devRel", "deviceId", "deviceName", "paramIndex"];
+    for (var i = 0; i < keys.length; i++) {
+        if (String(a[keys[i]]) !== String(b[keys[i]])) return false;
+    }
+    return true;
+}
+
+function identityMatches(cand, rec) {
+    if (!cand || !rec) return false;
+    if (rec.name && cand.name && String(rec.name) !== String(cand.name)) return false;
+    if (Number(rec.trackId) > 0) {
+        if (!(Number(cand.trackId) > 0) || Number(rec.trackId) !== Number(cand.trackId)) return false;
+    }
+    if (Number(rec.deviceId) > 0) {
+        if (!(Number(cand.deviceId) > 0)) return false;
+        if (Number(rec.deviceId) !== Number(cand.deviceId)) {
+            // Allow a changed device id only when the same-named device sits
+            // on the same persistent track and the parameter name/index agree.
+            var sameDeviceName = rec.deviceName && cand.deviceName && String(rec.deviceName) === String(cand.deviceName);
+            var sameTrack = Number(rec.trackId) > 0 && Number(rec.trackId) === Number(cand.trackId);
+            if (!(sameDeviceName && sameTrack)) return false;
+            if (rec.rel && cand.rel && String(rec.rel) !== String(cand.rel) && Number(rec.paramIndex) >= 0 && Number(cand.paramIndex) >= 0 && Number(rec.paramIndex) !== Number(cand.paramIndex)) return false;
+            return true;
+        }
+        if (Number(rec.paramIndex) >= 0 && Number(cand.paramIndex) >= 0 && Number(rec.paramIndex) !== Number(cand.paramIndex)) return false;
+    }
+    if (rec.rel && cand.rel && String(rec.rel) !== String(cand.rel)) {
+        // A device parameter may keep its device id while its chain path
+        // changes; mixer parameters must keep their exact relative path.
+        if (!(Number(rec.deviceId) > 0 && Number(cand.deviceId) > 0 && Number(rec.deviceId) === Number(cand.deviceId))) return false;
+    }
+    return true;
+}
+
+function findParamOnDevice(devicePath, rec) {
+    if (!devicePath) return null;
+    if (Number(rec.paramIndex) >= 0) {
+        var c1 = metaFromPath(devicePath + " parameters " + rec.paramIndex);
+        if (c1 && identityMatches(c1, rec)) return c1;
+    }
+    try {
+        var dev = new LiveAPI(null, devicePath);
+        if (!apiIsValid(dev)) return null;
+        var count = dev.getcount("parameters");
+        for (var i = 0; i < count; i++) {
+            var c = metaFromPath(devicePath + " parameters " + i);
+            if (c && identityMatches(c, rec)) return c;
+        }
+    } catch (e) {}
+    return null;
+}
+
+function tryTrackRelative(trackPath, rec) {
+    if (!trackPath) return null;
+    if (rec.rel) {
+        var c = metaFromPath(trackPath + " " + rec.rel);
+        if (c && identityMatches(c, rec)) return c;
+    }
+    if (Number(rec.deviceId) > 0) {
+        var d = apiFromId(rec.deviceId);
+        if (d) {
+            var c2 = findParamOnDevice(apiPath(d), rec);
+            if (c2 && identityMatches(c2, rec)) return c2;
+        }
+    }
+    if (rec.devRel && Number(rec.paramIndex) >= 0) {
+        var c3 = metaFromPath(trackPath + " " + rec.devRel + " parameters " + rec.paramIndex);
+        if (c3 && identityMatches(c3, rec)) return c3;
+    }
+    if (rec.deviceName) {
+        try {
+            var tr = new LiveAPI(null, trackPath);
+            if (!apiIsValid(tr)) return null;
+            var n = tr.getcount("devices");
+            for (var i = 0; i < n; i++) {
+                var dp = trackPath + " devices " + i;
+                var da = apiFromPath(dp);
+                if (da && apiString(da, "name") === rec.deviceName) {
+                    var c4 = findParamOnDevice(dp, rec);
+                    if (c4 && identityMatches(c4, rec)) return c4;
+                }
+            }
+        } catch (e) {}
+    }
+    return null;
+}
+
+function searchByTrackName(rec) {
+    if (!rec.trackName || !rec.rel) return null;
+    try {
+        var song = new LiveAPI(null, "live_set");
+        if (!apiIsValid(song)) return null;
+        var count = song.getcount("tracks");
+        for (var i = 0; i < count; i++) {
+            var tp = "live_set tracks " + i;
+            var ta = apiFromPath(tp);
+            if (ta && apiString(ta, "name") === rec.trackName) {
+                var c = tryTrackRelative(tp, rec);
+                if (c && identityMatches(c, rec)) return c;
+            }
+        }
+        var rc = song.getcount("return_tracks");
+        for (var j = 0; j < rc; j++) {
+            var rp = "live_set return_tracks " + j;
+            var ra = apiFromPath(rp);
+            if (ra && apiString(ra, "name") === rec.trackName) {
+                var c2 = tryTrackRelative(rp, rec);
+                if (c2 && identityMatches(c2, rec)) return c2;
+            }
+        }
+    } catch (e) {}
+    return null;
+}
+
+function resolveRecord(rec) {
+    if (!rec) return null;
+    var cand = null;
+
+    // 1. Persistent id is still the same live object.
+    cand = metaFromId(rec.id);
+    if (cand && identityMatches(cand, rec)) return cand;
+
+    // 2. Saved path still resolves to the same object (identity checked).
+    if (rec.path) {
+        cand = metaFromPath(rec.path);
+        if (cand && identityMatches(cand, rec)) return cand;
+    }
+
+    // 3. Track moved: follow the persistent track id, then the saved
+    //    relative parameter path (or device id / name).
+    if (Number(rec.trackId) > 0) {
+        var t = apiFromId(rec.trackId);
+        if (t) {
+            cand = tryTrackRelative(apiPath(t), rec);
+            if (cand && identityMatches(cand, rec)) return cand;
+        }
+    }
+
+    // 4. Device moved within its track: follow the persistent device id.
+    if (Number(rec.deviceId) > 0 && rec.rel) {
+        var d = apiFromId(rec.deviceId);
+        if (d) {
+            var dp = apiPath(d);
+            if (dp) {
+                cand = metaFromPath(dp + " parameters " + rec.paramIndex);
+                if (cand && identityMatches(cand, rec)) return cand;
+                cand = findParamOnDevice(dp, rec);
+                if (cand && identityMatches(cand, rec)) return cand;
+            }
+        }
+    }
+
+    // 5. Last resort: track/return-track name plus saved relative path.
+    cand = searchByTrackName(rec);
+    if (cand && identityMatches(cand, rec)) return cand;
+
+    return null;
+}
+
+// --------------------------------------------------------- resolve timing
+
+function attemptResolve() {
+    if (!record) return false;
+    var res = resolveRecord(record);
+    if (!res) {
+        lastEmittedId = 0; // ensure a later success re-emits even with same id
+        clearDisplay();
+        return false;
+    }
+    var changed = !sameRecord(record, res);
+    var pathChanged = record.path !== res.path;
+    record = res;
+    if (changed) hubSet(record);
+    applyDisplay(record);
+    if (pathChanged || lastEmittedId !== Number(res.id)) {
+        lastEmittedId = Number(res.id);
+        outlet(0, "id", Number(res.id));
+    }
+    return true;
+}
+
+function retryTick() {
+    if (!record) {
+        cancelRetry();
+        return;
+    }
+    if (attemptResolve()) cancelRetry();
+}
+
+function startRetry() {
+    if (!record) return;
+    retryTask.cancel();
+    retryTask.interval = 500;
+    retryTask.repeat(20);
+    retryOn = true;
+}
+
+function cancelRetry() {
+    retryTask.cancel();
+    retryOn = false;
+}
+
+function stopAll() {
+    cancelRetry();
+}
