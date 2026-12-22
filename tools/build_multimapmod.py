@@ -71,6 +71,7 @@ S_REFRESH = "---mmmod_refresh"
 S_TRACKS = "---mmmod_tracks"
 MAX_EPOCH_OFFSET = 2082844800
 MAX_LAYOUT_PATH = BASE.parent / "Recolour.max-layout.json"
+UNMAP_SVG_PATH = BASE.parent / "multimap-unmap.svg"
 
 MAP_INSTANCES = [
     ("obj-16", 1),
@@ -687,31 +688,28 @@ def recolour_mapbutton(mp):
     assert_color(mp.get("bgcolor"), [0.572549, 0.615686, 0.658824, 1.0])
     mp["bgcolor"] = list(BLACK)
 
-    # X (unmap) button: yellow outline/glyph on transparent dark; yellow fill
-    # with black glyph when on (matches the EF/LFO unmap button treatment).
+    # X (unmap) button: match the native Live 12 Envelope Follower unmap
+    # icon (liveui.map/multimap obj-47) exactly: SVG picture X, LCD appearance,
+    # button mode, hidden by default, no explicit colour overrides so the
+    # default live.text dynamic theme colours/remap apply.
     x_btn = top_box(mp, "obj-15")
     assert x_btn["maxclass"] == "live.text" and x_btn.get("text") == "X"
-    set_color(x_btn, "activebgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
-    set_color(x_btn, "activebgoncolor", YELLOW, old=CYAN_OLD)
-    set_color(
-        x_btn, "activetextcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.501961]
-    )
-    set_color(
-        x_btn,
-        "activetextoncolor",
-        DARK_TEXT,
-        old=[0.094118, 0.117647, 0.137255, 1.0],
-    )
-    set_color(x_btn, "bgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
-    set_color(x_btn, "bgoncolor", YELLOW, old=[0.27, 0.29, 0.31, 1.0])
-    set_color(x_btn, "bordercolor", YELLOW, old=[0.27, 0.29, 0.31, 1.0])
-    set_color(
-        x_btn,
-        "focusbordercolor",
-        YELLOW,
-        old=[0.27451, 0.294118, 0.309804, 1.0],
-    )
-    set_color(x_btn, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
+    assert x_btn.get("appearance") == 2, x_btn.get("appearance")
+    assert x_btn.get("texton") == "x", x_btn.get("texton")
+    assert x_btn.get("fontsize") == 6.0, x_btn.get("fontsize")
+    assert x_btn.get("mode") == 0, x_btn.get("mode")
+    assert x_btn.get("hidden") == 1, x_btn.get("hidden")
+    assert x_btn.get("usepicture") == 1, x_btn.get("usepicture")
+    assert x_btn.get("pictures") == ["multimap-unmap.svg", "multimap-unmap.svg"], x_btn.get("pictures")
+    assert x_btn.get("remapsvgcolors") == 1, x_btn.get("remapsvgcolors")
+    assert x_btn.get("usesvgviewbox") == 1, x_btn.get("usesvgviewbox")
+    assert x_btn.get("presentation_rect") == [84.0, 1.0, 15.0, 15.0], x_btn.get("presentation_rect")
+    for color_key in (
+        "activebgcolor", "activebgoncolor", "activetextcolor",
+        "activetextoncolor", "bgcolor", "bgoncolor", "bordercolor",
+        "focusbordercolor", "textcolor", "textoffcolor",
+    ):
+        assert color_key not in x_btn, (color_key, x_btn.get(color_key))
 
     # Map button: unmapped "Map" label is yellow on the dark/transparent
     # button; when mapped the runtime switches to a yellow button with black
@@ -1075,13 +1073,6 @@ def apply_theme_dynamic_mapbutton(mp):
         'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
         "obj-19", 74,
     )
-    add_msg(
-        'bgcolor "LCD Background"; bgoncolor "LCD Text / Icon"; textcolor "LCD Text / Icon"; '
-        'activetextcolor "LCD Background"; activetextoncolor "LCD Background"; '
-        'activebgcolor "LCD Text / Icon"; activebgoncolor "LCD Text / Icon"; '
-        'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
-        "obj-15", 108,
-    )
     for bid, y in (("obj-20", 142), ("obj-26", 176)):
         add_msg(
             'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon"; '
@@ -1202,6 +1193,7 @@ def main() -> int:
     hub_js = HUB_JS_PATH.read_bytes()
     slot_js = SLOT_JS_PATH.read_bytes()
     fmt_js = FMT_JS_PATH.read_bytes()
+    unmap_svg = UNMAP_SVG_PATH.read_bytes()
     now_max = int(time.time()) + MAX_EPOCH_OFFSET
 
     header, entries = parse_amxd(old_bytes)
@@ -1237,6 +1229,9 @@ def main() -> int:
     assert all(d["name"] not in (HUB_NAME, SLOT_NAME) for d in dep_cache)
     dep_cache.insert(2, {"name": HUB_NAME, "bootpath": "", "type": "TEXT", "implicit": 1})
     dep_cache.insert(3, {"name": SLOT_NAME, "bootpath": "", "type": "TEXT", "implicit": 1})
+    dep_cache.append({"name": "multimap-unmap.svg", "bootpath": "", "type": "svg ", "implicit": 1})
+    media = rp.setdefault("project", {}).setdefault("contents", {}).setdefault("media", {})
+    media["multimap-unmap.svg"] = {"kind": "vectorimagefile", "local": 1}
 
     # new root objects
     pr_id = root_alloc.take(); ids_allocated.append(pr_id)
@@ -1596,9 +1591,35 @@ def main() -> int:
     assert "hidden" not in x_button, x_button.get("hidden")
     x_button["hidden"] = 1
     assert x_button.get("presentation_rect") == [84.0, 1.0, 15.0, 15.0], x_button.get("presentation_rect")
-    x_button["presentation_rect"] = [84.0, 2.0, 12.0, 12.0]
-    assert "fontsize" not in x_button or x_button.get("fontsize") == 10.0, x_button.get("fontsize")
-    x_button["fontsize"] = 8.0
+    assert "fontsize" not in x_button, x_button.get("fontsize")
+    # Native Envelope Follower / liveui map unmap icon properties.
+    x_button["texton"] = "x"
+    x_button["appearance"] = 2
+    x_button["fontsize"] = 6.0
+    x_button["usepicture"] = 1
+    x_button["pictures"] = ["multimap-unmap.svg", "multimap-unmap.svg"]
+    x_button["remapsvgcolors"] = 1
+    x_button["usesvgviewbox"] = 1
+    for color_key in (
+        "activebgcolor", "activebgoncolor", "activetextcolor",
+        "activetextoncolor", "bgcolor", "bgoncolor", "bordercolor",
+        "focusbordercolor", "textcolor", "textoffcolor",
+    ):
+        x_button.pop(color_key, None)
+    # The unmap icon must not receive custom colour messages; it uses native
+    # live.text defaults/remap just like Envelope Follower. Drop the old
+    # p changeButtonStates -> X colour outlet wire (outlet 2) while keeping
+    # outlet 1 (active/ignoreclick/hidden/set 1).
+    x_color_src = cord_set(mp["lines"])
+    assert (("obj-9", 2), ("obj-15", 0)) in x_color_src
+    mp["lines"] = [
+        ln for ln in mp["lines"]
+        if not (
+            ln["patchline"]["source"] == ["obj-9", 2]
+            and ln["patchline"]["destination"] == ["obj-15", 0]
+        )
+    ]
+    assert (("obj-9", 2), ("obj-15", 0)) not in cord_set(mp["lines"])
     x_zero_id = bp_alloc.take(); ids_allocated.append(x_zero_id)
     x_zero_box = newmsg(x_zero_id, "0", [300.0, 102.0, 20.0, 20.0])
     mp["boxes"].append(x_zero_box)
@@ -1751,6 +1772,10 @@ def main() -> int:
             new_entries.append({"name": SLOT_NAME, "type": "TEXT", "payload": slot_js, "vers": 0, "flag": 0, "mdat": now_max})
         else:
             new_entries.append(dict(e))
+    new_entries.append({
+        "name": "multimap-unmap.svg", "type": "svg ", "payload": unmap_svg,
+        "vers": 0, "flag": 0, "mdat": now_max,
+    })
     assert [e["name"] for e in new_entries] == [
         "MultiMapMod.amxd",
         "MultiMapMod.MapButton.maxpat",
@@ -1759,6 +1784,7 @@ def main() -> int:
         SLOT_NAME,
         "ArrowOn.svg",
         "ArrowOff.svg",
+        "multimap-unmap.svg",
     ], [e["name"] for e in new_entries]
     new_bytes = build_amxd(header, new_entries)
 
@@ -1777,6 +1803,8 @@ def main() -> int:
     assert by_name["stringFormat.js"]["sz32"] == len(fmt_js)
     assert by_name["ArrowOn.svg"]["payload"] == entries[3]["payload"]
     assert by_name["ArrowOff.svg"]["payload"] == entries[4]["payload"]
+    assert by_name["multimap-unmap.svg"]["payload"] == unmap_svg
+    assert by_name["multimap-unmap.svg"]["type"] == "svg "
     for name in (HUB_NAME, SLOT_NAME):
         assert by_name[name]["type"] == "TEXT"
 
@@ -1910,26 +1938,28 @@ def main() -> int:
         assert rrp.get(key) == layout["root_attrs"][key], key
     assert rrp["parameters"] == layout["parameters"]
 
-    # MapButton X (unmap): yellow outline/glyph on transparent, black on yellow.
+    # MapButton X (unmap): exact native Envelope Follower / liveui.map X
+    # icon (SVG picture, LCD appearance, button mode, hidden initially, no
+    # explicit colour overrides).
     re_x = top_box(rmp, "obj-15")
-    for key, value in (
-        ("activebgcolor", CLEAR),
-        ("bgcolor", CLEAR),
-        ("activebgoncolor", YELLOW),
-        ("bgoncolor", YELLOW),
-        ("bordercolor", YELLOW),
-        ("focusbordercolor", YELLOW),
-        ("textcolor", YELLOW),
-        ("activetextcolor", YELLOW),
-        ("activetextoncolor", DARK_TEXT),
-    ):
-        assert_color(re_x[key], value)
-
-    # X is a momentary button (mode 0), hidden on first load until mapped.
+    assert re_x["maxclass"] == "live.text" and re_x.get("text") == "X"
+    assert re_x.get("texton") == "x", re_x.get("texton")
+    assert re_x.get("appearance") == 2, re_x.get("appearance")
+    assert re_x.get("fontsize") == 6.0, re_x.get("fontsize")
     assert re_x.get("mode") == 0, re_x.get("mode")
     assert re_x.get("hidden") == 1, re_x.get("hidden")
-    assert re_x.get("presentation_rect") == [84.0, 2.0, 12.0, 12.0], re_x.get("presentation_rect")
-    assert re_x.get("fontsize") == 8.0, re_x.get("fontsize")
+    assert re_x.get("usepicture") == 1, re_x.get("usepicture")
+    assert re_x.get("pictures") == ["multimap-unmap.svg", "multimap-unmap.svg"], re_x.get("pictures")
+    assert re_x.get("remapsvgcolors") == 1, re_x.get("remapsvgcolors")
+    assert re_x.get("usesvgviewbox") == 1, re_x.get("usesvgviewbox")
+    assert re_x.get("presentation_rect") == [84.0, 1.0, 15.0, 15.0], re_x.get("presentation_rect")
+    for color_key in (
+        "activebgcolor", "activebgoncolor", "activetextcolor",
+        "activetextoncolor", "bgcolor", "bgoncolor", "bordercolor",
+        "focusbordercolor", "textcolor", "textoffcolor",
+    ):
+        assert color_key not in re_x, (color_key, re_x.get(color_key))
+    assert (("obj-9", 2), ("obj-15", 0)) not in cord_set(rmp["lines"])
 
     # Map button: unmapped "Map" label is yellow on dark/transparent; mapped
     # state is yellow button with black label (set by runtime messages).
@@ -2131,17 +2161,7 @@ def main() -> int:
     pm_state_msgs = all_message_texts(pm_state)
     assert pm_state_msgs.count(f"activebgcolor {DYN_YELLOW}") == 1, "only mapped p Mapping branch may set yellow activebgcolor"
     assert pm_state_msgs.count(f"activebgcolor {DYN_DARK}") == 1, "only unassigned p Mapping branch may set dark activebgcolor"
-    assert colour_attrs_targeting(rmp, ["obj-15"]) == {
-        "bgcolor": DYN_DARK,
-        "bgoncolor": DYN_YELLOW,
-        "textcolor": DYN_YELLOW,
-        "activetextcolor": DYN_DARK,
-        "activetextoncolor": DYN_DARK,
-        "activebgcolor": DYN_YELLOW,
-        "activebgoncolor": DYN_YELLOW,
-        "bordercolor": DYN_YELLOW,
-        "focusbordercolor": DYN_YELLOW,
-    }
+    assert colour_attrs_targeting(rmp, ["obj-15"]) == {}
     for bid in ("obj-20", "obj-26"):
         assert colour_attrs_targeting(rmp, [bid]) == {
             "bgcolor": DYN_DARK,

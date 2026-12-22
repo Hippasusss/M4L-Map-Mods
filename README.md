@@ -79,7 +79,8 @@ natively persistent remote target when a track is dragged. Only the explicit
 user Unmap/X path (`obj-14`, driven solely by `p Mapping`'s clear inlet) sends
 `id 0` to `live.remote~` to clear the target and its native persistence.
 
-The X Unmap button is a momentary (button-mode) `live.text` that starts hidden
+The X Unmap button is a momentary (button-mode) `live.text` unmap icon
+(`multimap-unmap.svg`, matching Envelope Follower's native unmap control) that starts hidden
 and is shown only while a mapping exists. `p changeButtonStates` mirrors the
 mapped state onto it: mapped sends `hidden 0` / `ignoreclick 0` / `active 1`
 plus the silent `set 1`; unassigned sends `hidden 1` / `ignoreclick 1` /
