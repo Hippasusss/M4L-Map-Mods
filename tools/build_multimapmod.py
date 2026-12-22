@@ -1395,6 +1395,14 @@ def main() -> int:
     # =====================================================================
     bp_alloc = IdAlloc(all_ids(old_mb_obj))
     mp = mb["patcher"]
+    # The mapping/Map button should use the same font as the root Input knob:
+    # remove its explicit Arial Bold font overrides so it inherits the same
+    # default live.* font instead of rendering differently.
+    map_font_btn = top_box(mp, "obj-19")
+    assert map_font_btn["maxclass"] == "live.text" and map_font_btn.get("text") == "Map"
+    assert map_font_btn.get("fontname") == "Arial Bold", map_font_btn.get("fontname")
+    for font_key in ("fontname", "fontface", "fontsize"):
+        map_font_btn.pop(font_key, None)
     mapping_trail, mapping_box = find_p_mapping(mp)
     pm = mapping_box["patcher"]
 
@@ -1921,6 +1929,9 @@ def main() -> int:
     # state is yellow button with black label (set by runtime messages).
     # Static fallback must never be a yellow background.
     re_map = top_box(rmp, "obj-19")
+    for font_key in ("fontname", "fontface", "fontsize"):
+        assert font_key not in re_map, (font_key, re_map.get(font_key))
+        assert font_key not in top_box(rrp, "obj-4"), font_key
     for key, value in (
         ("activebgcolor", CLEAR),
         ("activebgoncolor", YELLOW),
