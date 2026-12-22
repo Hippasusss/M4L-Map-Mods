@@ -69,10 +69,11 @@ BLACK = [0.094118, 0.094118, 0.094118, 1.0]  # rgb(24,24,24)
 BLACK_20 = [0.094118, 0.094118, 0.094118, 0.2]  # live.dial panelcolor
 # Yellow Map accent from the Live 12 factory mapping UI used by Envelope
 # Follower/LFO: liveui.map.maxpat + media/multimap-*.svg (#FFB532).
-YELLOW = [0.956863, 0.678431, 0.4, 1.0]  # rgb(244,173,102)
-YELLOW_BORDER = [0.956863, 0.678431, 0.4, 1.0]  # rgb(244,173,102)
+YELLOW = [0.956863, 0.694118, 0.4, 1.0]  # rgb(244,177,102)
+YELLOW_BORDER = [0.956863, 0.694118, 0.4, 1.0]  # rgb(244,177,102)
 # Native EF/LFO control accent (dial / curve numboxes), intentionally kept.
-CYAN = [0.278431, 0.839216, 1.0, 1.0]  # #47D6FF
+CYAN_OLD = [0.278431, 0.839216, 1.0, 1.0]  # legacy #47D6FF
+CYAN = [0.345098, 0.752941, 0.823529, 1.0]  # rgb(88,192,210)
 # Neutral transparent (replaces legacy blue/grey-tinted alpha-0 colours).
 CLEAR = [0.0, 0.0, 0.0, 0.0]
 # Native EF/LFO live.* text/border opacity levels.
@@ -83,15 +84,15 @@ WHITE_20 = [1.0, 1.0, 1.0, 0.2]
 DARK_TEXT = [0.0, 0.0, 0.0, 1.0]  # text on yellow (EF Map label)
 MUTED_GREY = [0.556863, 0.556863, 0.556863, 1.0]  # native numbox tricolor2
 NEEDLE_GREY = [0.321569, 0.321569, 0.321569, 0.6]  # LFO dial needle
-YELLOW_GRADIENT = [0.956863, 0.678431, 0.4, 0.4]
-YELLOW_CORD = [0.956863, 0.678431, 0.4, 0.9]
-CYAN_CORD = [0.278431, 0.839216, 1.0, 0.9]
+YELLOW_GRADIENT = [0.956863, 0.694118, 0.4, 0.4]
+YELLOW_CORD = [0.956863, 0.694118, 0.4, 0.9]
+CYAN_CORD = [0.345098, 0.752941, 0.823529, 0.9]
 LIVE_OBJ_YELLOW = [0.984314, 0.819608, 0.05098, 1.0]  # Max live.* box tint
 
 # Native colour-message payloads (Max message boxes take space-separated floats).
-MSG_YELLOW_1 = "0.956863 0.678431 0.4 1."
-MSG_YELLOW_05 = "0.956863 0.678431 0.4 0.5"
-MSG_YELLOW_0 = "0.956863 0.678431 0.4 0."
+MSG_YELLOW_1 = "0.956863 0.694118 0.4 1."
+MSG_YELLOW_05 = "0.956863 0.694118 0.4 0.5"
+MSG_YELLOW_0 = "0.956863 0.694118 0.4 0."
 MSG_BLACK = "0. 0. 0. 1."
 MSG_CLEAR = "0. 0. 0. 0."
 MSG_ROOT_BG = "0.211765 0.211765 0.211765 1"
@@ -476,7 +477,7 @@ def recolour_root(rp):
         ), box["textcolor"]
         set_color(box, "textcolor", WHITE_60)
         set_color(box, "activetextcolor", WHITE_60, old=[1.0, 1.0, 1.0, 0.5])
-        set_color(box, "activetextoncolor", YELLOW, old=CYAN)
+        set_color(box, "activetextoncolor", YELLOW, old=CYAN_OLD)
 
     # Row state toggles: translucent white off, yellow on/active accent.
     toggles = [h["box"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.toggle"]
@@ -485,7 +486,7 @@ def recolour_root(rp):
         set_color(box, "bgcolor", WHITE_30, old=[1.0, 1.0, 1.0, 0.301961])
         set_color(box, "bgoncolor", WHITE_30, old=[1.0, 1.0, 1.0, 0.301961])
         set_color(box, "activebgcolor", WHITE_30, old=[1.0, 1.0, 1.0, 0.3])
-        set_color(box, "activebgoncolor", YELLOW, old=CYAN)
+        set_color(box, "activebgoncolor", YELLOW, old=CYAN_OLD)
         set_color(
             box,
             "bordercolor",
@@ -503,8 +504,8 @@ def recolour_root(rp):
         assert box.get("varname", "").startswith("Curve"), box.get("varname")
         set_color(box, "activebgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
         set_color(box, "activetricolor", CYAN, old=MUTED_GREY)
-        set_color(box, "activetricolor2", CYAN, old=CYAN)
-        set_color(box, "activeslidercolor", CYAN, old=CYAN)
+        set_color(box, "activetricolor2", CYAN, old=CYAN_OLD)
+        set_color(box, "activeslidercolor", CYAN, old=CYAN_OLD)
         set_color(box, "tricolor2", MUTED_GREY, old=MUTED_GREY)
         set_color(
             box,
@@ -523,15 +524,15 @@ def recolour_root(rp):
     # Input dial: native EF/LFO cyan active arc, LFO needle grey, white 0.6 label.
     dial = top_box(rp, "obj-4")
     assert dial["maxclass"] == "live.dial" and dial.get("varname") == "Input"
-    set_color(dial, "activedialcolor", CYAN, old=CYAN)
+    set_color(dial, "activedialcolor", CYAN, old=CYAN_OLD)
     set_color(dial, "activeneedlecolor", WHITE_40, old=WHITE_40)
     set_color(dial, "needlecolor", NEEDLE_GREY, old=[0.4, 0.4, 0.4, 0.6])
     set_color(dial, "bordercolor", WHITE_20, old=WHITE_20)
     set_color(dial, "focusbordercolor", WHITE_20, old=WHITE_20)
     set_color(dial, "textcolor", WHITE_60, old=WHITE_60)
     set_color(dial, "panelcolor", BLACK_20, old=[0.0, 0.0, 0.0, 0.2])
-    set_color(dial, "tricolor", CYAN, old=CYAN)
-    set_color(dial, "tribordercolor", CYAN, old=CYAN)
+    set_color(dial, "tricolor", CYAN, old=CYAN_OLD)
+    set_color(dial, "tribordercolor", CYAN, old=CYAN_OLD)
 
     # Column headers: native EF/LFO white 0.6 text.
     for h in rp["boxes"]:
@@ -568,7 +569,7 @@ def recolour_root(rp):
     set_color(tab, "bordercolor", CLEAR, old=[1.0, 1.0, 1.0, 0.0])
     set_color(tab, "focusbordercolor", CLEAR, old=[1.0, 1.0, 1.0, 0.0])
     set_color(tab, "textcolor", WHITE_60, old=MUTED_GREY)
-    set_color(tab, "activetextcolor", YELLOW, old=CYAN)
+    set_color(tab, "activetextcolor", YELLOW, old=CYAN_OLD)
     set_color(
         tab,
         "activetextoncolor",
@@ -642,7 +643,7 @@ def recolour_mapbutton(mp):
     x_btn = top_box(mp, "obj-15")
     assert x_btn["maxclass"] == "live.text" and x_btn.get("text") == "X"
     set_color(x_btn, "activebgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
-    set_color(x_btn, "activebgoncolor", YELLOW, old=CYAN)
+    set_color(x_btn, "activebgoncolor", YELLOW, old=CYAN_OLD)
     set_color(
         x_btn, "activetextcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.501961]
     )
@@ -687,8 +688,8 @@ def recolour_mapbutton(mp):
         box = top_box(mp, bid)
         assert box["maxclass"] == "live.numbox"
         set_color(box, "activebgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
-        set_color(box, "activetricolor", YELLOW, old=CYAN)
-        set_color(box, "activetricolor2", YELLOW, old=CYAN)
+        set_color(box, "activetricolor", YELLOW, old=CYAN_OLD)
+        set_color(box, "activetricolor2", YELLOW, old=CYAN_OLD)
         set_color(
             box,
             "bordercolor",
@@ -1413,33 +1414,33 @@ def main() -> int:
     # the new yellow/black/clear values (no legacy slate/cyan/white states).
     expected_msgs = {
         "p mapped": {
-            "activetextcolor 0.956863 0.678431 0.4 1.",
+            "activetextcolor 0.956863 0.694118 0.4 1.",
             "activetextcolor 0. 0. 0. 1.",
         },
         "p inactive": {
-            "bgoncolor 0.956863 0.678431 0.4 1.",
+            "bgoncolor 0.956863 0.694118 0.4 1.",
             "bgoncolor 0. 0. 0. 0.",
             "bgcolor 0. 0. 0. 0.",
-            "textcolor 0.956863 0.678431 0.4 1.",
-            "bordercolor 0.956863 0.678431 0.4 1.",
+            "textcolor 0.956863 0.694118 0.4 1.",
+            "bordercolor 0.956863 0.694118 0.4 1.",
         },
         "p color": {
-            "activebgoncolor 0.956863 0.678431 0.4 0.5",
-            "activebgoncolor 0.956863 0.678431 0.4 1.",
+            "activebgoncolor 0.956863 0.694118 0.4 0.5",
+            "activebgoncolor 0.956863 0.694118 0.4 1.",
         },
         "p changeButtonStates": {
-            "textcolor 0.956863 0.678431 0.4 1.",
+            "textcolor 0.956863 0.694118 0.4 1.",
             "bgcolor 0. 0. 0. 0.",
-            "bgoncolor 0.956863 0.678431 0.4 1.",
-            "activetextcolor 0.956863 0.678431 0.4 1.",
-            "activebgoncolor 0.956863 0.678431 0.4 1.",
+            "bgoncolor 0.956863 0.694118 0.4 1.",
+            "activetextcolor 0.956863 0.694118 0.4 1.",
+            "activebgoncolor 0.956863 0.694118 0.4 1.",
         },
         "p Mapping": {
-            "activebgcolor 0.956863 0.678431 0.4 0.",
-            "activebgcolor 0.956863 0.678431 0.4 1.",
-            "bordercolor 0.956863 0.678431 0.4 1.",
+            "activebgcolor 0.956863 0.694118 0.4 0.",
+            "activebgcolor 0.956863 0.694118 0.4 1.",
+            "bordercolor 0.956863 0.694118 0.4 1.",
             "activetextcolor 0. 0. 0. 1.",
-            "activetextcolor 0.956863 0.678431 0.4 1.",
+            "activetextcolor 0.956863 0.694118 0.4 1.",
         },
     }
     for mr, expected in expected_msgs.items():
@@ -1543,7 +1544,7 @@ def main() -> int:
                 and len(value) == 4
                 and all(isinstance(x, (int, float)) for x in value)
                 and ("color" in key.lower() or key.startswith("bgfill"))
-                and value[:2] == [0.278431, 0.839216]
+                and (value[:2] == [0.278431, 0.839216] or value[:2] == [0.345098, 0.752941])
             ):
                 raise AssertionError(("cyan left in MapButton", tr, key, value))
     for old_fragment in (
