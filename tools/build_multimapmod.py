@@ -441,6 +441,13 @@ def main() -> int:
     s_hub_id = bp_alloc.take(); ids_allocated.append(s_hub_id)
     tb_unmap_id = bp_alloc.take(); ids_allocated.append(tb_unmap_id)
     r_tracks_id = bp_alloc.take(); ids_allocated.append(r_tracks_id)
+    remote_route_id = bp_alloc.take(); ids_allocated.append(remote_route_id)
+    remote_sel_id = bp_alloc.take(); ids_allocated.append(remote_sel_id)
+    remote_prepend_id = bp_alloc.take(); ids_allocated.append(remote_prepend_id)
+    remote_zero_msg_id = bp_alloc.take(); ids_allocated.append(remote_zero_msg_id)
+    remote_zero_gate_id = bp_alloc.take(); ids_allocated.append(remote_zero_gate_id)
+    remote_delay_id = bp_alloc.take(); ids_allocated.append(remote_delay_id)
+    remote_open_id = bp_alloc.take(); ids_allocated.append(remote_open_id)
 
     pm_inlet = inlet_box(pm_inlet_id, [1130.0, 23.0, 18.0, 18.0])
     js_box = newobj(js_id, f"js {SLOT_NAME}", [920.0, 176.0, 280.0, 20.0], 7, 5, ["", "", "", "", ""])
@@ -448,6 +455,19 @@ def main() -> int:
     s_hub_box = newobj(s_hub_id, f"s {S_HUB}", [920.0, 142.0, 130.0, 20.0])
     tb_unmap_box = newobj(tb_unmap_id, "t b", [920.0, 74.0, 32.0, 20.0], 1, 1, ["bang"])
     r_tracks_box = newobj(r_tracks_id, f"r {S_TRACKS}", [1090.0, 108.0, 160.0, 20.0])
+    remote_route_box = newobj(remote_route_id, "route id", [110.0, 640.0, 66.0, 20.0])
+    remote_sel_box = newobj(remote_sel_id, "sel 0", [190.0, 640.0, 36.0, 20.0], 1, 2, ["", ""])
+    remote_prepend_box = newobj(remote_prepend_id, "prepend id", [250.0, 632.0, 78.0, 20.0])
+    remote_zero_msg_box = {
+        "box": {
+            "fontname": "Arial Bold", "fontsize": 10.0, "id": remote_zero_msg_id,
+            "maxclass": "message", "numinlets": 2, "numoutlets": 1, "outlettype": [""],
+            "patching_rect": [190.0, 672.0, 50.0, 20.0], "style": "", "text": "id 0",
+        }
+    }
+    remote_zero_gate_box = newobj(remote_zero_gate_id, "gate", [270.0, 664.0, 34.0, 20.0], 2, 1, [""])
+    remote_delay_box = newobj(remote_delay_id, "delay 2200", [24.0, 706.0, 66.0, 20.0])
+    remote_open_box = newobj(remote_open_id, "t 1", [110.0, 706.0, 28.0, 20.0])
 
     # device-local refresh sender (existing box from previous fix)
     send_box = next(h["box"] for h in pm["boxes"] if h["box"]["id"] == "obj-283")
@@ -455,7 +475,9 @@ def main() -> int:
     send_box["text"] = f"s {S_REFRESH}"
 
     pm["boxes"].extend(
-        [pm_inlet, js_box, r_reply_box, s_hub_box, tb_unmap_box, r_tracks_box]
+        [pm_inlet, js_box, r_reply_box, s_hub_box, tb_unmap_box, r_tracks_box,
+         remote_route_box, remote_sel_box, remote_prepend_box, remote_zero_msg_box,
+         remote_zero_gate_box, remote_delay_box, remote_open_box]
     )
 
     pm_boxes_by_id = {h["box"]["id"]: h["box"] for h in pm["boxes"]}
@@ -468,6 +490,42 @@ def main() -> int:
     assert pm_boxes_by_id["obj-8"]["numinlets"] == 1
     pm_boxes_by_id["obj-8"]["numinlets"] = 2  # right inlet: custom label
     assert pm_boxes_by_id["obj-9"]["maxclass"] == "outlet"
+
+    # live.remote~ uses native Persistent Mapping. Its right inlet is fed by
+    # legacy id messages. Non-zero ids (new mappings / re-attachments) pass
+    # immediately; "id 0" (which would wipe the natively restored target) is
+    # blocked for the first 2.2 s of device start-up, then passed normally for
+    # real unmaps. This avoids the legacy load sequence clearing the mapping.
+    remote_box = pm_boxes_by_id["obj-121"]
+    assert remote_box["text"] == "live.remote~"
+    remote_box.setdefault("saved_object_attributes", {})["_persistence"] = 1
+    moved_sources = []
+    kept_lines = []
+    for ln in pm["lines"]:
+        pl = ln["patchline"]
+        if pl["destination"] == ["obj-121", 1]:
+            moved_sources.append(tuple(pl["source"]))
+        else:
+            kept_lines.append(ln)
+    assert sorted(moved_sources) == sorted([("obj-13", 0), ("obj-55", 0), ("obj-64", 0)]), moved_sources
+    pm["lines"] = kept_lines
+    for src in moved_sources:
+        pm["lines"].append(line(src[0], src[1], remote_route_id, 0))
+    pm["lines"].extend(
+        [
+            line(remote_route_id, 0, remote_sel_id, 0),
+            # non-zero ids go straight through as "id N"
+            line(remote_sel_id, 1, remote_prepend_id, 0),
+            line(remote_prepend_id, 0, "obj-121", 1),
+            # id 0 goes through the start-up zero gate
+            line(remote_sel_id, 0, remote_zero_msg_id, 0),
+            line(remote_zero_msg_id, 0, remote_zero_gate_id, 1),
+            line(remote_zero_gate_id, 0, "obj-121", 1),
+            line("obj-2", 0, remote_delay_id, 0),
+            line(remote_delay_id, 0, remote_open_id, 0),
+            line(remote_open_id, 0, remote_zero_gate_id, 0),
+        ]
+    )
 
     # Leave the raw getParamInfo text path untouched. The JS re-asserts its
     # custom label over the next half second (and on each poll) through
@@ -509,6 +567,19 @@ def main() -> int:
         ((js_id, 2), ("obj-15", 0)),
         ((js_id, 4), ("obj-9", 0)),
         ((js_id, 3), ("obj-8", 1)),
+        # native persistent live.remote~ wiring
+        ((remote_route_id, 0), (remote_sel_id, 0)),
+        ((remote_sel_id, 1), (remote_prepend_id, 0)),
+        ((remote_prepend_id, 0), ("obj-121", 1)),
+        ((remote_sel_id, 0), (remote_zero_msg_id, 0)),
+        ((remote_zero_msg_id, 0), (remote_zero_gate_id, 1)),
+        ((remote_zero_gate_id, 0), ("obj-121", 1)),
+        (("obj-13", 0), (remote_route_id, 0)),
+        (("obj-55", 0), (remote_route_id, 0)),
+        (("obj-64", 0), (remote_route_id, 0)),
+        (("obj-2", 0), (remote_delay_id, 0)),
+        ((remote_delay_id, 0), (remote_open_id, 0)),
+        ((remote_open_id, 0), (remote_zero_gate_id, 0)),
         # raw display path untouched
         (("obj-84", 1), ("obj-15", 0)),
         (("obj-84", 1), ("obj-8", 0)),

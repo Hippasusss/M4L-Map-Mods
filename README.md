@@ -55,7 +55,10 @@ still covers targets that report as lost.
 ## Branches
 
 - `main` — baseline working device state
-- `TrackReorder` — event-driven recovery of mappings when tracks are reordered
-  (no constant polling)
+- `TrackReorder` — `live.remote~` uses native Persistent Mapping so Live keeps
+  the target attached across reloads and track reordering; the legacy load-time
+  `id 0` clears are filtered out for the first 2.2 s so the restored target is
+  not wiped. A root `live.observer` on `tracks`/`return_tracks` broadcasts
+  track-list changes (event-driven, no polling) so labels/registry paths refresh.
 - `Recolour` — colour scheme aligned with Ableton's native Max for Live devices
   (Envelope Follower / LFO as references)
