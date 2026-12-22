@@ -65,12 +65,12 @@ BASE_BG = [0.282745, 0.287843, 0.298039, 1.0]
 # Main device background: rgb(54, 54, 54) (#363636), per user request.
 ROOT_BG = [0.211765, 0.211765, 0.211765, 1.0]
 # Darker panels / patch canvases: black, per explicit user request.
-BLACK = [0.0, 0.0, 0.0, 1.0]
-BLACK_20 = [0.0, 0.0, 0.0, 0.2]  # live.dial panelcolor
+BLACK = [0.094118, 0.094118, 0.094118, 1.0]  # rgb(24,24,24)
+BLACK_20 = [0.094118, 0.094118, 0.094118, 0.2]  # live.dial panelcolor
 # Yellow Map accent from the Live 12 factory mapping UI used by Envelope
 # Follower/LFO: liveui.map.maxpat + media/multimap-*.svg (#FFB532).
-YELLOW = [1.0, 0.709804, 0.196078, 1.0]  # #FFB532
-YELLOW_BORDER = [1.0, 0.694118, 0.0, 1.0]  # #FFB100 liveui.map border
+YELLOW = [0.956863, 0.678431, 0.4, 1.0]  # rgb(244,173,102)
+YELLOW_BORDER = [0.956863, 0.678431, 0.4, 1.0]  # rgb(244,173,102)
 # Native EF/LFO control accent (dial / curve numboxes), intentionally kept.
 CYAN = [0.278431, 0.839216, 1.0, 1.0]  # #47D6FF
 # Neutral transparent (replaces legacy blue/grey-tinted alpha-0 colours).
@@ -83,15 +83,15 @@ WHITE_20 = [1.0, 1.0, 1.0, 0.2]
 DARK_TEXT = [0.0, 0.0, 0.0, 1.0]  # text on yellow (EF Map label)
 MUTED_GREY = [0.556863, 0.556863, 0.556863, 1.0]  # native numbox tricolor2
 NEEDLE_GREY = [0.321569, 0.321569, 0.321569, 0.6]  # LFO dial needle
-YELLOW_GRADIENT = [1.0, 0.709804, 0.196078, 0.4]
-YELLOW_CORD = [1.0, 0.709804, 0.196078, 0.9]
+YELLOW_GRADIENT = [0.956863, 0.678431, 0.4, 0.4]
+YELLOW_CORD = [0.956863, 0.678431, 0.4, 0.9]
 CYAN_CORD = [0.278431, 0.839216, 1.0, 0.9]
 LIVE_OBJ_YELLOW = [0.984314, 0.819608, 0.05098, 1.0]  # Max live.* box tint
 
 # Native colour-message payloads (Max message boxes take space-separated floats).
-MSG_YELLOW_1 = "1. 0.709804 0.196078 1."
-MSG_YELLOW_05 = "1. 0.709804 0.196078 0.5"
-MSG_YELLOW_0 = "1. 0.709804 0.196078 0."
+MSG_YELLOW_1 = "0.956863 0.678431 0.4 1."
+MSG_YELLOW_05 = "0.956863 0.678431 0.4 0.5"
+MSG_YELLOW_0 = "0.956863 0.678431 0.4 0."
 MSG_BLACK = "0. 0. 0. 1."
 MSG_CLEAR = "0. 0. 0. 0."
 MSG_ROOT_BG = "0.211765 0.211765 0.211765 1"
@@ -1413,33 +1413,33 @@ def main() -> int:
     # the new yellow/black/clear values (no legacy slate/cyan/white states).
     expected_msgs = {
         "p mapped": {
-            "activetextcolor 1. 0.709804 0.196078 1.",
+            "activetextcolor 0.956863 0.678431 0.4 1.",
             "activetextcolor 0. 0. 0. 1.",
         },
         "p inactive": {
-            "bgoncolor 1. 0.709804 0.196078 1.",
+            "bgoncolor 0.956863 0.678431 0.4 1.",
             "bgoncolor 0. 0. 0. 0.",
             "bgcolor 0. 0. 0. 0.",
-            "textcolor 1. 0.709804 0.196078 1.",
-            "bordercolor 1. 0.709804 0.196078 1.",
+            "textcolor 0.956863 0.678431 0.4 1.",
+            "bordercolor 0.956863 0.678431 0.4 1.",
         },
         "p color": {
-            "activebgoncolor 1. 0.709804 0.196078 0.5",
-            "activebgoncolor 1. 0.709804 0.196078 1.",
+            "activebgoncolor 0.956863 0.678431 0.4 0.5",
+            "activebgoncolor 0.956863 0.678431 0.4 1.",
         },
         "p changeButtonStates": {
-            "textcolor 1. 0.709804 0.196078 1.",
+            "textcolor 0.956863 0.678431 0.4 1.",
             "bgcolor 0. 0. 0. 0.",
-            "bgoncolor 1. 0.709804 0.196078 1.",
-            "activetextcolor 1. 0.709804 0.196078 1.",
-            "activebgoncolor 1. 0.709804 0.196078 1.",
+            "bgoncolor 0.956863 0.678431 0.4 1.",
+            "activetextcolor 0.956863 0.678431 0.4 1.",
+            "activebgoncolor 0.956863 0.678431 0.4 1.",
         },
         "p Mapping": {
-            "activebgcolor 1. 0.709804 0.196078 0.",
-            "activebgcolor 1. 0.709804 0.196078 1.",
-            "bordercolor 1. 0.709804 0.196078 1.",
+            "activebgcolor 0.956863 0.678431 0.4 0.",
+            "activebgcolor 0.956863 0.678431 0.4 1.",
+            "bordercolor 0.956863 0.678431 0.4 1.",
             "activetextcolor 0. 0. 0. 1.",
-            "activetextcolor 1. 0.709804 0.196078 1.",
+            "activetextcolor 0.956863 0.678431 0.4 1.",
         },
     }
     for mr, expected in expected_msgs.items():
@@ -1525,7 +1525,6 @@ def main() -> int:
     for old_fragment in (
         "0.27 0.29 0.31",
         "0.28 0.84 1.",
-        "0.094118",
         "0.137255",
         "0.784314",
         "0.32549",
@@ -1550,7 +1549,6 @@ def main() -> int:
     for old_fragment in (
         "0.27 0.29 0.31",
         "0.28 0.84 1.",
-        "0.094118",
         "0.137255",
         "0.784314",
         "0.32549",
