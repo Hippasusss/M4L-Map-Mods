@@ -688,7 +688,7 @@ NUMBOX_THEME_EXPRESSIONS = {
     "activetricolor2": "themecolor.live_lcd_control_fg_alt",
     "bordercolor": "themecolor.live_control_fg",
     "focusbordercolor": "themecolor.live_lcd_control_fg_alt",
-    "textcolor": "themecolor.live_lcd_control_fg_alt",
+    "textcolor": "themecolor.live_control_fg",
     "tricolor2": "themecolor.live_control_fg",
 }
 
