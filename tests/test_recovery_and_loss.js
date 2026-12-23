@@ -1,0 +1,168 @@
+// JSC mock tests for MultiMapMod slot recovery, reorder reassert and target loss.
+// Run from repo root:
+//   /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc tests/test_recovery_and_loss.js
+
+var autowatch;
+var outbox = [];
+var tasks = [];
+function Task(fn, ctx) {
+    this.fn = fn;
+    this.ctx = ctx;
+    this.repeat = function () {};
+    this.cancel = function () {};
+}
+function post() {}
+function outlet() {
+    outbox.push(Array.prototype.slice.call(arguments));
+}
+function arrayfromargs(a) {
+    return Array.prototype.slice.call(a);
+}
+
+var objectsByPath = {};
+var objectsById = {};
+
+function register(path, id, name) {
+    var o = { id: id, name: name, path: path };
+    objectsByPath[path] = o;
+    objectsById[id] = o;
+}
+function unregister(path) {
+    var o = objectsByPath[path];
+    if (o) delete objectsById[o.id];
+    delete objectsByPath[path];
+}
+function countPrefix(prefix) {
+    var n = 0;
+    for (var k in objectsByPath) {
+        if (objectsByPath.hasOwnProperty(k) &&
+            (k === prefix || k.indexOf(prefix + " ") === 0)) n++;
+    }
+    return n;
+}
+
+register("live_set", 1, "Song");
+register("live_set tracks 0", 100, "Audio");
+register("live_set tracks 0 mixer_device volume", 400, "Track Volume");
+register("live_set tracks 1", 101, "Other");
+register("live_set tracks 1 mixer_device volume", 401, "Track Volume");
+
+function LiveAPI(ctx, spec) {
+    var obj = null;
+    if (typeof spec === "number") {
+        obj = objectsById[spec] || null;
+    } else if (typeof spec === "string") {
+        var m = /^id ([0-9]+)$/.exec(spec);
+        if (m) obj = objectsById[Number(m[1])] || null;
+        else obj = objectsByPath[spec] || null;
+    }
+    this.id = obj ? obj.id : 0;
+    this.path = obj ? obj.path : "";
+    this.unquotedpath = obj ? obj.path : "";
+    this.getstring = function (prop) {
+        return obj && prop === "name" ? [obj.name] : [""];
+    };
+    this.getcount = function (prop) {
+        if (obj && obj.path === "live_set" && prop === "tracks") {
+            return countPrefix("live_set tracks");
+        }
+        if (obj && obj.path === "live_set" && prop === "return_tracks") {
+            return countPrefix("live_set return_tracks");
+        }
+        if (obj && prop === "parameters") {
+            return countPrefix(obj.path + " parameters");
+        }
+        return 0;
+    };
+}
+
+load("src/MultiMapMod.SlotStore.js");
+
+var passed = 0;
+var failed = 0;
+function check(name, actual, expected) {
+    if (actual === expected) {
+        passed++;
+        print("PASS " + name);
+    } else {
+        failed++;
+        print("FAIL " + name + ": got " + JSON.stringify(actual) +
+            ", expected " + JSON.stringify(expected));
+    }
+}
+
+function findOut(selector, pred) {
+    return outbox.some(function (m) {
+        return m[0] === selector && (!pred || pred(m));
+    });
+}
+
+// ---------------------------------------------------------------- map
+slotIndex = 1;
+outbox = [];
+onNewMap(400);
+check("new map stores record", record && record.id === 400, true);
+check("new map hub save", findOut(1, function (m) { return m[1] === "mmmodset" && m[2] === "1"; }), true);
+check("new map reasserts remote id", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
+check("new map emits custom label", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
+
+// ------------------------------------------------ track reorder recovery
+// Simulate Live moving "Audio" from track index 0 to track index 1 and
+// renumbering its path while keeping the persistent object id.
+unregister("live_set tracks 0");
+unregister("live_set tracks 0 mixer_device volume");
+register("live_set tracks 1", 100, "Audio");
+register("live_set tracks 1 mixer_device volume", 400, "Track Volume");
+objectsByPath["live_set tracks 0"] = { id: 101, name: "Other", path: "live_set tracks 0" };
+objectsById[101] = objectsByPath["live_set tracks 0"];
+
+outbox = [];
+trackTaskTick();
+check("reorder resolves stored record", record !== null && record.path ===
+    "live_set tracks 1 mixer_device volume", true);
+check("reorder updates hub", findOut(1, function (m) { return m[1] === "mmmodset"; }), true);
+check("reorder reasserts remote id", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
+check("reorder keeps custom label", displayLabel === "Audio | Vol", true);
+
+// ---------------------------------------------------------- lost target
+// Delete the mapped track. Track-list event starts a bounded 4 x 250 ms
+// retry, then clears the record and resets the UI.
+unregister("live_set tracks 1");
+unregister("live_set tracks 1 mixer_device volume");
+
+outbox = [];
+trackTaskTick();
+check("loss starts retry", retryOn === true, true);
+check("loss retry count is 4", retryMaxAttempts, 4);
+check("loss retry interval is 250", retryTask.interval, 250);
+check("loss hides/clears label while retrying", findOut(3, function (m) { return m[1] === "custom" && m[2] === ""; }), true);
+check("loss does not clear hub before retries exhaust", findOut(1, function (m) { return m[1] === "mmmodclear"; }), false);
+
+outbox = [];
+retryTick();
+retryTick();
+retryTick();
+check("record retained before final retry", record !== null, true);
+retryTick();
+check("record cleared after 4 failed retries", record, null);
+check("lost mapping clears hub", findOut(1, function (m) { return m[1] === "mmmodclear" && m[2] === "1"; }), true);
+check("lost mapping emits observer id 0", findOut(0, function (m) { return m[1] === "id" && m[2] === 0; }), true);
+check("lost mapping resets state text Map", findOut(2, function (m) { return m[1] === "text" && m[2] === "Map"; }), true);
+check("lost mapping resets bare text Map", findOut(4, function (m) { return m[1] === "Map"; }), true);
+check("lost mapping leaves display label cleared", displayLabel === "" && displayOverrideShown === false, true);
+
+// --------------------------------------------------------- explicit unmap
+slotIndex = 2;
+register("live_set tracks 0 mixer_device volume", 401, "Track Volume");
+outbox = [];
+onNewMap(401);
+check("second slot maps", record && record.id === 401, true);
+check("second slot custom label", displayLabel === "Other | Vol", true);
+outbox = [];
+onUserUnmap();
+check("unmap clears record", record, null);
+check("unmap clears hub", findOut(1, function (m) { return m[1] === "mmmodclear" && m[2] === "2"; }), true);
+check("unmap clears formatter label", findOut(3, function (m) { return m[1] === "custom" && m[2] === ""; }), true);
+
+print("Passed " + passed + ", failed " + failed);
+if (failed > 0) throw new Error(failed + " recovery test(s) failed");
