@@ -1180,18 +1180,18 @@ def main() -> int:
     for bid, n in MAP_INSTANCES:
         assert any(c[1] == (bid, 1) for c in root_cords), bid
 
-    # Clean the now-unused Bypass-inlet branch from every p looks subpatcher.
-    # The left inlet (obj-54 -> route Map / prepend _parameter_shortname) is
-    # the live mapping-state path and must remain.
+    # Clean the now-unused Bypass-inlet branch and the obsolete dial-name
+    # prepend from every p looks subpatcher. The route Map -> active 0/1
+    # path is still required by the numboxes.
     for holder in rp["boxes"]:
         box = holder["box"]
         if box.get("text") == "p looks" and "patcher" in box:
-            remove_patcher_boxes(box["patcher"], {"obj-4", "obj-3"})
+            remove_patcher_boxes(box["patcher"], {"obj-4", "obj-3", "obj-32"})
             remaining = {h["box"]["id"] for h in box["patcher"]["boxes"]}
             assert remaining == {
-                "obj-54", "obj-6", "obj-32", "obj-50", "obj-51", "obj-1",
+                "obj-54", "obj-6", "obj-50", "obj-51", "obj-1",
             }, (box["id"], remaining)
-            assert len(box["patcher"]["lines"]) == 7, (box["id"], len(box["patcher"]["lines"]))
+            assert len(box["patcher"]["lines"]) == 5, (box["id"], len(box["patcher"]["lines"]))
 
     # noknob: replace the eight macro dials with live.numbox controls, then
     # recolour + dynamic theme and apply the user's saved layout.
@@ -1601,9 +1601,9 @@ def main() -> int:
         if box.get("text") == "p looks" and "patcher" in box:
             sub = box["patcher"]
             assert {h["box"]["id"] for h in sub["boxes"]} == {
-                "obj-54", "obj-6", "obj-32", "obj-50", "obj-51", "obj-1",
+                "obj-54", "obj-6", "obj-50", "obj-51", "obj-1",
             }
-            assert len(sub["lines"]) == 7
+            assert len(sub["lines"]) == 5
     for bid, _ in MAP_INSTANCES:
         bx = rrp_boxes[bid]
         assert bx["numinlets"] == 2 and bx["numoutlets"] == 3, bid
