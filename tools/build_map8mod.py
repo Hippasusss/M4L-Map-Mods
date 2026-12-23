@@ -53,6 +53,21 @@ MAP_INSTANCES = [
     ("obj-62", 8),
 ]
 
+# noknob branch: the eight macro dials are replaced by live.numbox controls.
+MACRO_BY_SLOT = {
+    1: "obj-4",
+    2: "obj-24",
+    3: "obj-26",
+    4: "obj-27",
+    5: "obj-28",
+    6: "obj-29",
+    7: "obj-30",
+    8: "obj-31",
+}
+MACRO_NUMBOX_WIDTH = 80.0
+MACRO_NUMBOX_HEIGHT = 16.0
+MACRO_NUMBOX_GAP = 8.0
+
 # Removed from the factory Map8 layout to match the cleaned MultiMapMod UI.
 BYPASS_TEXTS = ["obj-14", "obj-32", "obj-54", "obj-55", "obj-57", "obj-58", "obj-59", "obj-60"]
 BYPASS_TOGGLES = ["obj-69", "obj-70", "obj-71", "obj-73", "obj-74", "obj-75", "obj-76", "obj-77"]
@@ -428,6 +443,43 @@ def _id_taker(patcher):
     return take
 
 
+def convert_macro_dials_to_numboxes(rp):
+    """Replace the eight Macro live.dial controls with live.numboxes.
+
+    IDs, varnames, parameter metadata and all patch wiring are preserved, so
+    each numbox still receives the MapButton feedback and drives its p curve.
+    """
+    for slot in range(1, 9):
+        box = top_box(rp, MACRO_BY_SLOT[slot])
+        assert box.get("maxclass") == "live.dial", box.get("id")
+        assert box.get("varname") == f"Macro {slot}", box.get("varname")
+        assert box.get("parameter_enable") == 1
+        for key in (
+            "activedialcolor", "activeneedlecolor", "needlecolor",
+            "panelcolor", "tricolor", "tribordercolor",
+        ):
+            box.pop(key, None)
+        rect = box["patching_rect"]
+        box["patching_rect"] = [rect[0], rect[1], MACRO_NUMBOX_WIDTH, 20.0]
+        box["maxclass"] = "live.numbox"
+        box["appearance"] = 1
+        # Legacy numbox palette; recolour_root converts these to the final one.
+        box["activebgcolor"] = [0.0, 0.0, 0.0, 0.0]
+        box["activetricolor"] = list(MUTED_GREY)
+        box["activetricolor2"] = list(CYAN_OLD)
+        box["activeslidercolor"] = list(CYAN_OLD)
+        box["tricolor2"] = list(MUTED_GREY)
+        box["bordercolor"] = [0.270588, 0.290196, 0.309804, 1.0]
+        box["focusbordercolor"] = [0.27451, 0.294118, 0.309804, 1.0]
+        box["textcolor"] = [1.0, 1.0, 1.0, 0.5]
+        box["numinlets"] = 1
+        box["numoutlets"] = 2
+        box["outlettype"] = ["", "float"]
+    assert not any(
+        h["box"].get("maxclass") == "live.dial" for h in rp["boxes"]
+    ), "macro dials must all be replaced"
+
+
 def apply_user_layout(rp):
     """Apply the user's saved presentation layout and root geometry."""
     layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
@@ -437,6 +489,17 @@ def apply_user_layout(rp):
         box["presentation_rect"] = list(rect)
     for key, value in layout["root_attrs"].items():
         rp[key] = copy.deepcopy(value)
+
+    # Place each Macro numbox immediately left of its Map button row, outside
+    # the dark parameter panel.
+    panel_left = top_box(rp, "obj-7")["presentation_rect"][0]
+    x = panel_left - MACRO_NUMBOX_GAP - MACRO_NUMBOX_WIDTH
+    for map_id, slot in MAP_INSTANCES:
+        row_y = top_box(rp, map_id)["presentation_rect"][1]
+        macro = top_box(rp, MACRO_BY_SLOT[slot])
+        macro["presentation_rect"] = [
+            x, row_y, MACRO_NUMBOX_WIDTH, MACRO_NUMBOX_HEIGHT,
+        ]
 
 
 def recolour_root(rp):
@@ -456,12 +519,18 @@ def recolour_root(rp):
     panel["rounded"] = 18
     panel["background"] = 1
 
-    curve_numboxes = [
+    numboxes = [
         h["box"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.numbox"
     ]
-    assert len(curve_numboxes) == 8, len(curve_numboxes)
-    for box in curve_numboxes:
-        assert box.get("varname", "").startswith("Curve"), box.get("varname")
+    curves = [b for b in numboxes if b.get("varname", "").startswith("Curve")]
+    macros = [b for b in numboxes if b.get("varname", "").startswith("Macro ")]
+    assert len(curves) == 8 and len(macros) == 8 and len(numboxes) == 16, (
+        len(curves), len(macros), len(numboxes),
+    )
+    assert not any(
+        h["box"].get("maxclass") == "live.dial" for h in rp["boxes"]
+    ), "macro dials must not remain"
+    for box in numboxes:
         set_color(box, "activebgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
         set_color(box, "activetricolor", CYAN, old=MUTED_GREY)
         set_color(box, "activetricolor2", CYAN, old=CYAN_OLD)
@@ -470,20 +539,6 @@ def recolour_root(rp):
         set_color(box, "bordercolor", WHITE_20, old=[0.270588, 0.290196, 0.309804, 1.0])
         set_color(box, "focusbordercolor", WHITE_20, old=[0.27451, 0.294118, 0.309804, 1.0])
         set_color(box, "textcolor", WHITE_60, old=[1.0, 1.0, 1.0, 0.5])
-
-    dials = [h["box"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.dial"]
-    assert len(dials) == 8, len(dials)
-    for dial in dials:
-        assert dial.get("varname", "").startswith("Macro "), dial.get("varname")
-        set_color(dial, "activedialcolor", CYAN, old=CYAN_OLD)
-        set_color(dial, "activeneedlecolor", WHITE_40, old=WHITE_40)
-        set_color(dial, "needlecolor", NEEDLE_GREY, old=[0.4, 0.4, 0.4, 0.6])
-        set_color(dial, "bordercolor", WHITE_20, old=WHITE_20)
-        set_color(dial, "focusbordercolor", WHITE_20, old=WHITE_20)
-        set_color(dial, "textcolor", WHITE_60, old=WHITE_60)
-        set_color(dial, "panelcolor", BLACK_20, old=[0.0, 0.0, 0.0, 0.2])
-        set_color(dial, "tricolor", CYAN, old=CYAN_OLD)
-        set_color(dial, "tribordercolor", CYAN, old=CYAN_OLD)
 
     set_msg(top_box(rp, "obj-9"), "0.137255 0.145098 0.160784 1", MSG_ROOT_BG)
 
@@ -627,27 +682,19 @@ def apply_theme_dynamic_root(rp):
             for t in targets:
                 rp["lines"].append(line(mid, 0, t, 0))
 
-    curves = sorted(
+    numboxes = sorted(
         h["box"]["id"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.numbox"
     )
-    assert len(curves) == 8, len(curves)
+    assert len(numboxes) == 16, len(numboxes)
+    assert not any(
+        h["box"].get("maxclass") == "live.dial" for h in rp["boxes"]
+    )
     add_msg(
         'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon Variant"; '
         'activetricolor "LCD Text / Icon Variant"; activetricolor2 "LCD Text / Icon Variant"; '
         'activeslidercolor "LCD Text / Icon Variant"; tricolor2 "Text / Icon"; '
         'bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon Variant"',
-        curves, 184,
-    )
-    dials = sorted(
-        h["box"]["id"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.dial"
-    )
-    assert len(dials) == 8, len(dials)
-    add_msg(
-        'textcolor "Text / Icon"; activedialcolor "LCD Text / Icon Variant"; '
-        'activeneedlecolor "LCD Text / Icon Variant"; needlecolor "Text / Icon"; '
-        'tricolor "LCD Text / Icon Variant"; tribordercolor "LCD Text / Icon Variant"; '
-        'panelcolor "LCD Background"; bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon Variant"',
-        dials, 218,
+        numboxes, 184,
     )
 
     rp["lines"] = [
@@ -933,7 +980,9 @@ def main() -> int:
     for bid, n in MAP_INSTANCES:
         assert any(c[1] == (bid, 4) for c in root_cords), bid
 
-    # root recolour + dynamic theme, then the user's saved layout
+    # noknob: replace the eight macro dials with live.numbox controls, then
+    # recolour + dynamic theme and apply the user's saved layout.
+    convert_macro_dials_to_numboxes(rp)
     recolour_root(rp)
     apply_theme_dynamic_root(rp)
     apply_user_layout(rp)
@@ -1328,6 +1377,26 @@ def main() -> int:
             assert rrp.get(key) == value, (key, rrp.get(key), value)
     for bid, rect in layout["presentation_rects"].items():
         assert top_box(rrp, bid)["presentation_rect"] == rect, (bid, top_box(rrp, bid)["presentation_rect"], rect)
+
+    # noknob layout: eight Macro numboxes sit immediately left of the panel,
+    # one aligned with each corresponding Map button row.
+    panel_left = top_box(rrp, "obj-7")["presentation_rect"][0]
+    expected_macro_x = panel_left - MACRO_NUMBOX_GAP - MACRO_NUMBOX_WIDTH
+    for map_id, slot in MAP_INSTANCES:
+        macro = top_box(rrp, MACRO_BY_SLOT[slot])
+        assert macro["maxclass"] == "live.numbox" and macro.get("varname") == f"Macro {slot}"
+        assert "text" not in macro, macro.get("text")
+        valueof = macro.get("saved_attribute_attributes", {}).get("valueof", {})
+        assert valueof.get("parameter_longname") == f"Macro {slot}"
+        assert valueof.get("parameter_shortname") == f"Macro {slot}"
+        assert valueof.get("parameter_unitstyle") == 5
+        row_y = top_box(rrp, map_id)["presentation_rect"][1]
+        rect = macro["presentation_rect"]
+        assert abs(rect[0] - expected_macro_x) <= 1e-6, (slot, rect)
+        assert abs(rect[1] - row_y) <= 1e-6, (slot, rect[1], row_y)
+        assert rect[2] == MACRO_NUMBOX_WIDTH and rect[3] == MACRO_NUMBOX_HEIGHT
+        assert rect[0] + rect[2] <= panel_left, (slot, rect, panel_left)
+        assert rect[0] >= 0.0 and rect[1] >= 0.0
     assert rrp["parameters"] == expected_parameters
     assert len(rrp["parameters"]) == 48
     for k in list(old_parameters):
@@ -1364,9 +1433,12 @@ def main() -> int:
             if box.get("maxclass") == "comment":
                 assert_color(box.get("textcolor"), WHITE_60)
 
-    curves = [h["box"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"]
-    assert len(curves) == 8
-    for box in curves:
+    numboxes = [h["box"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"]
+    assert len(numboxes) == 16
+    assert len([b for b in numboxes if b.get("varname", "").startswith("Curve")]) == 8
+    assert len([b for b in numboxes if b.get("varname", "").startswith("Macro ")]) == 8
+    assert not any(h["box"].get("maxclass") == "live.dial" for h in rrp["boxes"])
+    for box in numboxes:
         assert_color(box["bordercolor"], WHITE_20)
         assert_color(box["focusbordercolor"], WHITE_20)
         assert_color(box["textcolor"], WHITE_60)
@@ -1375,18 +1447,6 @@ def main() -> int:
         assert_color(box["activeslidercolor"], CYAN)
         assert_color(box["tricolor2"], MUTED_GREY)
         assert_color(box["activebgcolor"], CLEAR)
-    dials = [h["box"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.dial"]
-    assert len(dials) == 8
-    for dial in dials:
-        assert_color(dial["activedialcolor"], CYAN)
-        assert_color(dial["activeneedlecolor"], WHITE_40)
-        assert_color(dial["needlecolor"], NEEDLE_GREY)
-        assert_color(dial["bordercolor"], WHITE_20)
-        assert_color(dial["focusbordercolor"], WHITE_20)
-        assert_color(dial["textcolor"], WHITE_60)
-        assert_color(dial["panelcolor"], BLACK_20)
-        assert_color(dial["tricolor"], CYAN)
-        assert_color(dial["tribordercolor"], CYAN)
 
     # MapButton X / Map / Min-Max / Range~ checks
     re_x = top_box(rmp, "obj-15")
@@ -1523,18 +1583,12 @@ def main() -> int:
         "tricolor2": DYN_TEXT, "bordercolor": DYN_TEXT,
         "focusbordercolor": DYN_BLUE,
     }
-    curve_ids = [h["box"]["id"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"]
-    assert len(curve_ids) == 8
-    assert colour_attrs_targeting(rrp, curve_ids) == curve_expected
-    dial_expected = {
-        "textcolor": DYN_TEXT, "activedialcolor": DYN_BLUE,
-        "activeneedlecolor": DYN_BLUE, "needlecolor": DYN_TEXT,
-        "tricolor": DYN_BLUE, "tribordercolor": DYN_BLUE,
-        "panelcolor": DYN_DARK, "bordercolor": DYN_TEXT,
-        "focusbordercolor": DYN_BLUE,
-    }
-    for dial in dials:
-        assert colour_attrs_targeting(rrp, [dial["id"]]) == dial_expected, dial["id"]
+    numbox_ids = [h["box"]["id"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"]
+    assert len(numbox_ids) == 16
+    assert colour_attrs_targeting(rrp, numbox_ids) == curve_expected
+    for map_id, slot in MAP_INSTANCES:
+        macro = top_box(rrp, MACRO_BY_SLOT[slot])
+        assert colour_attrs_targeting(rrp, [macro["id"]]) == curve_expected, macro["id"]
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
 
     map_root_loadbang_attrs = colour_attrs_targeting(rmp, ["obj-19"])
