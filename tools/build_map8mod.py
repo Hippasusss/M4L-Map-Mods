@@ -337,6 +337,27 @@ def set_color(box, key, value, old=None):
     box[key] = list(value)
 
 
+def set_color_expression(box, attr, expression):
+    """Bind an attribute to a native Live dynamic-theme expression."""
+    attrs = box.setdefault("saved_attribute_attributes", {})
+    entry = attrs.get(attr)
+    if isinstance(entry, dict):
+        entry["expression"] = expression
+    else:
+        attrs[attr] = {"expression": expression}
+
+
+def color_expressions(box):
+    """Return {attribute: expression} for dynamic colour bindings on a box."""
+    out = {}
+    for key, value in box.get("saved_attribute_attributes", {}).items():
+        if key == "valueof":
+            continue
+        if isinstance(value, dict) and isinstance(value.get("expression"), str) and value["expression"]:
+            out[key] = value["expression"]
+    return out
+
+
 def set_msg(box, old, new=None):
     assert box.get("maxclass") == "message", box
     assert box.get("text") == old, (box.get("id"), box.get("text"), old)
@@ -481,25 +502,18 @@ def convert_macro_dials_to_numboxes(rp):
 
 
 def apply_user_layout(rp):
-    """Apply the user's saved presentation layout and root geometry."""
+    """Apply the user's saved presentation/patching layout and root geometry."""
     layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
     for bid, rect in layout["presentation_rects"].items():
         box = top_box(rp, bid)
         assert "presentation_rect" in box, bid
         box["presentation_rect"] = list(rect)
+    for bid, rect in layout.get("patching_rects", {}).items():
+        box = top_box(rp, bid)
+        assert "patching_rect" in box, bid
+        box["patching_rect"] = list(rect)
     for key, value in layout["root_attrs"].items():
         rp[key] = copy.deepcopy(value)
-
-    # Place each Macro numbox immediately left of its Map button row, outside
-    # the dark parameter panel.
-    panel_left = top_box(rp, "obj-7")["presentation_rect"][0]
-    x = panel_left - MACRO_NUMBOX_GAP - MACRO_NUMBOX_WIDTH
-    for map_id, slot in MAP_INSTANCES:
-        row_y = top_box(rp, map_id)["presentation_rect"][1]
-        macro = top_box(rp, MACRO_BY_SLOT[slot])
-        macro["presentation_rect"] = [
-            x, row_y, MACRO_NUMBOX_WIDTH, MACRO_NUMBOX_HEIGHT,
-        ]
 
 
 def recolour_root(rp):
@@ -667,35 +681,35 @@ def recolour_mapbutton(mp):
     assert patcher_stats(mp) == stats_before
 
 
+NUMBOX_THEME_EXPRESSIONS = {
+    "activebgcolor": "themecolor.live_lcd_bg",
+    "activeslidercolor": "themecolor.live_lcd_control_fg_alt",
+    "activetricolor": "themecolor.live_lcd_control_fg_alt",
+    "activetricolor2": "themecolor.live_lcd_control_fg_alt",
+    "bordercolor": "themecolor.live_control_fg",
+    "focusbordercolor": "themecolor.live_lcd_control_fg_alt",
+    "textcolor": "themecolor.live_lcd_control_fg_alt",
+    "tricolor2": "themecolor.live_control_fg",
+}
+
+
 def apply_theme_dynamic_root(rp):
-    take = _id_taker(rp)
-    lb = take()
-    rp["boxes"].append(newobj(lb, "loadbang", [960.0, 80.0, 70.0, 20.0]))
+    """Bind numboxes directly to native Live dynamic theme colours.
 
-    def add_msg(text, targets, y):
-        parts = [part.strip() for part in text.split(";") if part.strip()]
-        assert parts
-        for idx, part in enumerate(parts):
-            mid = take()
-            rp["boxes"].append(msgbx(mid, part, [1030.0, y + idx * 22.0, 420.0, 20.0]))
-            rp["lines"].append(line(lb, 0, mid, 0))
-            for t in targets:
-                rp["lines"].append(line(mid, 0, t, 0))
-
-    numboxes = sorted(
-        h["box"]["id"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.numbox"
-    )
-    assert len(numboxes) == 16, len(numboxes)
+    This replaces the old loadbang/message-box colour delivery: each colour
+    attribute carries a saved expression, so Inspector edits still work and
+    theme changes update the controls without patcher messages.
+    """
+    numbox_boxes = [
+        h["box"] for h in rp["boxes"] if h["box"].get("maxclass") == "live.numbox"
+    ]
+    assert len(numbox_boxes) == 16, len(numbox_boxes)
     assert not any(
         h["box"].get("maxclass") == "live.dial" for h in rp["boxes"]
     )
-    add_msg(
-        'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon Variant"; '
-        'activetricolor "LCD Text / Icon Variant"; activetricolor2 "LCD Text / Icon Variant"; '
-        'activeslidercolor "LCD Text / Icon Variant"; tricolor2 "Text / Icon"; '
-        'bordercolor "Text / Icon"; focusbordercolor "LCD Text / Icon Variant"',
-        numboxes, 184,
-    )
+    for box in numbox_boxes:
+        for attr, expression in NUMBOX_THEME_EXPRESSIONS.items():
+            set_color_expression(box, attr, expression)
 
     rp["lines"] = [
         l for l in rp["lines"]
@@ -708,37 +722,41 @@ def apply_theme_dynamic_root(rp):
 
 
 def apply_theme_dynamic_mapbutton(mp):
-    take = _id_taker(mp)
-    lb = take()
-    mp["boxes"].append(newobj(lb, "loadbang", [960.0, 40.0, 70.0, 20.0]))
+    """Bind MapButton controls directly to native dynamic theme expressions.
 
-    def add_msg(text, target, y):
-        parts = [part.strip() for part in text.split(";") if part.strip()]
-        assert parts
-        for idx, part in enumerate(parts):
-            mid = take()
-            mp["boxes"].append(msgbx(mid, part, [1030.0, y + idx * 22.0, 420.0, 20.0]))
-            mp["lines"].append(line(lb, 0, mid, 0))
-            mp["lines"].append(line(mid, 0, target, 0))
+    State-dependent mapped/unmapped colours below are still sent by the state
+    machine itself (not at load time) using Live's dynamic colour names.
+    """
+    def apply_exprs(bid, mapping):
+        box = top_box(mp, bid)
+        for attr, expression in mapping.items():
+            set_color_expression(box, attr, expression)
 
-    add_msg(
-        'bgcolor "LCD Background"; bgoncolor "LCD Background"; textcolor "LCD Text / Icon"; '
-        'activetextoncolor "LCD Background"; '
-        'activebgoncolor "LCD Text / Icon"; '
-        'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
-        "obj-19", 74,
-    )
-    add_msg(
-        'lcdcolor "LCD Text / Icon"; textcolor "LCD Text / Icon"; activetextcolor "LCD Text / Icon"; '
-        'bordercolor "LCD Text / Icon"; focusbordercolor "LCD Text / Icon"',
-        "obj-15", 108,
-    )
-    for bid, y in (("obj-20", 142), ("obj-26", 176)):
-        add_msg(
-            'bgcolor "LCD Background"; activebgcolor "LCD Background"; textcolor "LCD Text / Icon"; '
-            'activetricolor "LCD Text / Icon"; activetricolor2 "LCD Text / Icon"; tricolor2 "LCD Text / Icon"',
-            bid, y,
-        )
+    apply_exprs("obj-19", {
+        "bgcolor": "themecolor.live_lcd_bg",
+        "bgoncolor": "themecolor.live_lcd_bg",
+        "textcolor": "themecolor.live_lcd_control_fg",
+        "activetextoncolor": "themecolor.live_lcd_bg",
+        "activebgoncolor": "themecolor.live_lcd_control_fg",
+        "bordercolor": "themecolor.live_lcd_control_fg",
+        "focusbordercolor": "themecolor.live_lcd_control_fg",
+    })
+    apply_exprs("obj-15", {
+        "lcdcolor": "themecolor.live_lcd_control_fg",
+        "textcolor": "themecolor.live_lcd_control_fg",
+        "activetextcolor": "themecolor.live_lcd_control_fg",
+        "bordercolor": "themecolor.live_lcd_control_fg",
+        "focusbordercolor": "themecolor.live_lcd_control_fg",
+    })
+    for bid in ("obj-20", "obj-26"):
+        apply_exprs(bid, {
+            "bgcolor": "themecolor.live_lcd_bg",
+            "activebgcolor": "themecolor.live_lcd_bg",
+            "textcolor": "themecolor.live_lcd_control_fg",
+            "activetricolor": "themecolor.live_lcd_control_fg",
+            "activetricolor2": "themecolor.live_lcd_control_fg",
+            "tricolor2": "themecolor.live_lcd_control_fg",
+        })
 
     def dyn(patcher_name, box_id, text):
         patcher = find_box_by_text(mp, patcher_name)["patcher"]
@@ -1377,25 +1395,27 @@ def main() -> int:
             assert rrp.get(key) == value, (key, rrp.get(key), value)
     for bid, rect in layout["presentation_rects"].items():
         assert top_box(rrp, bid)["presentation_rect"] == rect, (bid, top_box(rrp, bid)["presentation_rect"], rect)
+    for bid, rect in layout.get("patching_rects", {}).items():
+        assert top_box(rrp, bid)["patching_rect"] == rect, (bid, top_box(rrp, bid)["patching_rect"], rect)
 
-    # noknob layout: eight Macro numboxes sit immediately left of the panel,
-    # one aligned with each corresponding Map button row.
+    # noknob layout: each Macro numbox sits outside the panel, left of its
+    # Map button row (positions preserved from the user's saved layout).
     panel_left = top_box(rrp, "obj-7")["presentation_rect"][0]
-    expected_macro_x = panel_left - MACRO_NUMBOX_GAP - MACRO_NUMBOX_WIDTH
     for map_id, slot in MAP_INSTANCES:
-        macro = top_box(rrp, MACRO_BY_SLOT[slot])
+        macro_id = MACRO_BY_SLOT[slot]
+        macro = top_box(rrp, macro_id)
         assert macro["maxclass"] == "live.numbox" and macro.get("varname") == f"Macro {slot}"
         assert "text" not in macro, macro.get("text")
         valueof = macro.get("saved_attribute_attributes", {}).get("valueof", {})
         assert valueof.get("parameter_longname") == f"Macro {slot}"
         assert valueof.get("parameter_shortname") == f"Macro {slot}"
         assert valueof.get("parameter_unitstyle") == 5
-        row_y = top_box(rrp, map_id)["presentation_rect"][1]
+        assert macro_id in layout["presentation_rects"], macro_id
         rect = macro["presentation_rect"]
-        assert abs(rect[0] - expected_macro_x) <= 1e-6, (slot, rect)
-        assert abs(rect[1] - row_y) <= 1e-6, (slot, rect[1], row_y)
-        assert rect[2] == MACRO_NUMBOX_WIDTH and rect[3] == MACRO_NUMBOX_HEIGHT
+        map_rect = top_box(rrp, map_id)["presentation_rect"]
         assert rect[0] + rect[2] <= panel_left, (slot, rect, panel_left)
+        assert rect[0] + rect[2] < map_rect[0], (slot, rect, map_rect)
+        assert abs((rect[1] + rect[3] / 2.0) - (map_rect[1] + map_rect[3] / 2.0)) <= 1.0, (slot, rect, map_rect)
         assert rect[0] >= 0.0 and rect[1] >= 0.0
     assert rrp["parameters"] == expected_parameters
     assert len(rrp["parameters"]) == 48
@@ -1576,30 +1596,29 @@ def main() -> int:
             out[attr] = value
         return out
 
-    curve_expected = {
-        "bgcolor": DYN_DARK, "activebgcolor": DYN_DARK,
-        "textcolor": DYN_BLUE, "activetricolor": DYN_BLUE,
-        "activetricolor2": DYN_BLUE, "activeslidercolor": DYN_BLUE,
-        "tricolor2": DYN_TEXT, "bordercolor": DYN_TEXT,
-        "focusbordercolor": DYN_BLUE,
-    }
+    # Native dynamic-theme attribute expressions (no loadbang colour boxes).
     numbox_ids = [h["box"]["id"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"]
     assert len(numbox_ids) == 16
-    assert colour_attrs_targeting(rrp, numbox_ids) == curve_expected
-    for map_id, slot in MAP_INSTANCES:
-        macro = top_box(rrp, MACRO_BY_SLOT[slot])
-        assert colour_attrs_targeting(rrp, [macro["id"]]) == curve_expected, macro["id"]
+    assert colour_attrs_targeting(rrp, numbox_ids) == {}
+    for bid in numbox_ids:
+        assert color_expressions(top_box(rrp, bid)) == NUMBOX_THEME_EXPRESSIONS, bid
+    assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
+    assert color_expressions(panel) == {"bgfillcolor": "themecolor.live_lcd_bg"}
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
 
-    map_root_loadbang_attrs = colour_attrs_targeting(rmp, ["obj-19"])
-    assert map_root_loadbang_attrs == {
-        "bgcolor": DYN_DARK, "bgoncolor": DYN_DARK,
-        "textcolor": DYN_YELLOW, "activetextoncolor": DYN_DARK,
-        "activebgoncolor": DYN_YELLOW,
-        "bordercolor": DYN_YELLOW, "focusbordercolor": DYN_YELLOW,
-    }, map_root_loadbang_attrs
-    assert "activebgcolor" not in map_root_loadbang_attrs
-    assert "activetextcolor" not in map_root_loadbang_attrs
+    map_expr_expected = {
+        "bgcolor": "themecolor.live_lcd_bg",
+        "bgoncolor": "themecolor.live_lcd_bg",
+        "textcolor": "themecolor.live_lcd_control_fg",
+        "activetextoncolor": "themecolor.live_lcd_bg",
+        "activebgoncolor": "themecolor.live_lcd_control_fg",
+        "bordercolor": "themecolor.live_lcd_control_fg",
+        "focusbordercolor": "themecolor.live_lcd_control_fg",
+    }
+    assert colour_attrs_targeting(rmp, ["obj-19"]) == {}
+    assert color_expressions(top_box(rmp, "obj-19")) == map_expr_expected
+    assert "activebgcolor" not in color_expressions(top_box(rmp, "obj-19"))
+    assert "activetextcolor" not in color_expressions(top_box(rmp, "obj-19"))
 
     pm_state = find_box_by_text(rmp, "p Mapping")["patcher"]
     assert top_box(pm_state, "obj-60")["text"] == f"activebgcolor {DYN_DARK}"
@@ -1621,17 +1640,35 @@ def main() -> int:
     pm_state_msgs = all_message_texts(pm_state)
     assert pm_state_msgs.count(f"activebgcolor {DYN_YELLOW}") == 1
     assert pm_state_msgs.count(f"activebgcolor {DYN_DARK}") == 1
-    assert colour_attrs_targeting(rmp, ["obj-15"]) == {
-        "lcdcolor": DYN_YELLOW, "textcolor": DYN_YELLOW,
-        "activetextcolor": DYN_YELLOW, "bordercolor": DYN_YELLOW,
-        "focusbordercolor": DYN_YELLOW,
+    x_expr_expected = {
+        "lcdcolor": "themecolor.live_lcd_control_fg",
+        "textcolor": "themecolor.live_lcd_control_fg",
+        "activetextcolor": "themecolor.live_lcd_control_fg",
+        "bordercolor": "themecolor.live_lcd_control_fg",
+        "focusbordercolor": "themecolor.live_lcd_control_fg",
+    }
+    assert colour_attrs_targeting(rmp, ["obj-15"]) == {}
+    assert color_expressions(top_box(rmp, "obj-15")) == x_expr_expected
+    minmax_expr_expected = {
+        "bgcolor": "themecolor.live_lcd_bg",
+        "activebgcolor": "themecolor.live_lcd_bg",
+        "textcolor": "themecolor.live_lcd_control_fg",
+        "activetricolor": "themecolor.live_lcd_control_fg",
+        "activetricolor2": "themecolor.live_lcd_control_fg",
+        "tricolor2": "themecolor.live_lcd_control_fg",
     }
     for bid in ("obj-20", "obj-26"):
-        assert colour_attrs_targeting(rmp, [bid]) == {
-            "bgcolor": DYN_DARK, "activebgcolor": DYN_DARK,
-            "textcolor": DYN_YELLOW, "activetricolor": DYN_YELLOW,
-            "activetricolor2": DYN_YELLOW, "tricolor2": DYN_YELLOW,
-        }, bid
+        assert colour_attrs_targeting(rmp, [bid]) == {}
+        assert color_expressions(top_box(rmp, bid)) == minmax_expr_expected, bid
+
+    # No colour loadbang / startup colour-message blocks remain.
+    for label, patcher in (("root", rrp), ("mapbutton", rmp)):
+        assert not any(
+            box.get("maxclass") == "newobj" and box.get("text") == "loadbang"
+            for _, box in iter_boxes(patcher)
+        ), label
+    for msg in all_message_texts(rrp):
+        assert not re.findall(r'"[^"]*"', msg), ("root colour message", msg)
     for mr in ("p mapped", "p inactive", "p color", "p changeButtonStates", "p Mapping"):
         patcher = find_box_by_text(rmp, mr)["patcher"]
         seen = set()
