@@ -884,6 +884,27 @@ def cleanup_legacy_mapbutton(mp):
         "obj-6", "obj-10", "obj-4", "obj-18",
     })
 
+    # Range~: remove the old Bypass / target-ID gate chain. The min/max
+    # read path (obj-129 -> obj-130/133) and target value read path
+    # (obj-62 -> obj-35/33 -> obj-36 -> obj-70/71) remain intact.
+    rangep = find_box_by_text(mp, "patcher Range~")["patcher"]
+    remove_patcher_boxes(rangep, {
+        "obj-26", "obj-29", "obj-30", "obj-34", "obj-74", "obj-75",
+        "obj-76", "obj-77", "obj-73", "obj-32",
+    })
+    range_ids = {h["box"]["id"] for h in rangep["boxes"]}
+    for keep in (
+        "obj-22", "obj-8", "obj-6", "obj-51", "obj-31", "obj-129",
+        "obj-130", "obj-133", "obj-62", "obj-35", "obj-33", "obj-36",
+        "obj-70", "obj-71", "obj-37",
+    ):
+        assert keep in range_ids, keep
+    range_inlets = sorted(
+        (h["box"]["patching_rect"][0], h["box"]["id"]) for h in rangep["boxes"]
+        if h["box"].get("maxclass") == "inlet"
+    )
+    assert [x[1] for x in range_inlets] == ["obj-22", "obj-8", "obj-6", "obj-51"], range_inlets
+
     # p changeButtonStates lost its 3rd outlet (old index 2), so remap the
     # MapButton root outlets that use old indices 3 and 4.
     cbs_id = next(
@@ -1558,6 +1579,13 @@ def main() -> int:
     re_cbs = find_box_by_text(rmp, "p changeButtonStates")["patcher"]
     for dead in ("obj-11", "obj-12", "obj-14", "obj-3", "obj-21", "obj-24", "obj-6", "obj-10", "obj-4", "obj-18"):
         assert all(h["box"]["id"] != dead for h in re_cbs["boxes"]), ("changeButtonStates dead box", dead)
+    re_range = find_box_by_text(rmp, "patcher Range~")["patcher"]
+    for dead in ("obj-26", "obj-29", "obj-30", "obj-34", "obj-74", "obj-75", "obj-76", "obj-77", "obj-73", "obj-32"):
+        assert all(h["box"]["id"] != dead for h in re_range["boxes"]), ("Range~ dead box", dead)
+    assert [h["box"]["id"] for h in sorted(
+        (h for h in re_range["boxes"] if h["box"].get("maxclass") == "inlet"),
+        key=lambda h: h["box"]["patching_rect"][0],
+    )] == ["obj-22", "obj-8", "obj-6", "obj-51"]
     assert not any(h["box"].get("text") == "p inactive" for h in rmp["boxes"])
     re_pm_boxes = {h["box"]["id"]: h["box"] for h in re_pm["boxes"]}
     assert {z["id"] for z in re_pm_boxes.values() if z.get("maxclass") == "outlet"} == {
