@@ -76,10 +76,10 @@ PCURVE_BY_SLOT = {
     1: "obj-72", 2: "obj-82", 3: "obj-84", 4: "obj-86",
     5: "obj-88", 6: "obj-91", 7: "obj-94", 8: "obj-96",
 }
-PLOOKS_BY_SLOT = {
-    1: "obj-56", 2: "obj-33", 3: "obj-34", 4: "obj-35",
-    5: "obj-36", 6: "obj-37", 7: "obj-38", 8: "obj-39",
-}
+PLOOKS_ROOT_IDS = [
+    "obj-56", "obj-33", "obj-34", "obj-35",
+    "obj-36", "obj-37", "obj-38", "obj-39",
+]
 LOADMESS_BY_SLOT = {
     1: "obj-196", 2: "obj-197", 3: "obj-198", 4: "obj-199",
     5: "obj-200", 6: "obj-201", 7: "obj-202", 8: "obj-203",
@@ -89,13 +89,12 @@ GROUP_MEMBER_MAPS = {
     "pcurve": PCURVE_BY_SLOT,
     "loadmess": LOADMESS_BY_SLOT,
     "mapbutton": MAP_BY_SLOT,
-    "plooks": PLOOKS_BY_SLOT,
     "curve": CURVE_BY_SLOT,
 }
 GROUP_MEMBER_ORDER = (
-    "macro", "pcurve", "loadmess", "mapbutton", "plooks", "curve",
+    "macro", "pcurve", "loadmess", "mapbutton", "curve",
 )
-GROUP_VERTICAL_GAP = 15.0
+
 
 # Removed from the factory Map8 layout to match the cleaned MultiMapMod UI.
 BYPASS_TEXTS = ["obj-14", "obj-32", "obj-54", "obj-55", "obj-57", "obj-58", "obj-59", "obj-60"]
@@ -118,6 +117,7 @@ LEGACY_DELAY_IDS = ["obj-41"]
 DELETED_ROOT_IDS = set(
     BYPASS_TEXTS + BYPASS_TOGGLES + TITLES + COLLAPSE_BOXES
     + DEAD_INIT_MESSAGES + BACKGROUND_BOXES + LEGACY_DELAY_IDS
+    + PLOOKS_ROOT_IDS
 )
 
 # =============================================================================
@@ -546,67 +546,28 @@ def apply_user_layout(rp):
 
 
 def replicate_control_sets(rp, alloc, allocated):
-    """Repeat the user's readable edit-mode set layout for slots 2-8.
+    """Create the seven extra patching-only group panels.
 
-    Slot 1 and its panel obj-3 are left exactly as saved in UserLayout.json.
-    Each remaining slot gets a matching patching-only panel and the same
-    relative placement for its six root objects. Panels are stacked below
-    slot 1 with GROUP_VERTICAL_GAP between them.
+    Member positions and the 4x2 grid of panel rectangles come from the
+    user's saved layout (UserLayout.json); slot 1's panel obj-3 is the
+    attribute template for the generated panels.
     """
+    layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
     template_panel = top_box(rp, "obj-3")
     assert template_panel.get("maxclass") == "panel"
     assert "presentation" not in template_panel
     assert "presentation_rect" not in template_panel
-    panel_rect = template_panel["patching_rect"]
-
-    relative = {}
-    sizes = {}
-    for kind in GROUP_MEMBER_ORDER:
-        box = top_box(rp, GROUP_MEMBER_MAPS[kind][1])
-        rect = box["patching_rect"]
-        relative[kind] = (rect[0] - panel_rect[0], rect[1] - panel_rect[1])
-        sizes[kind] = (rect[2], rect[3])
-
-    expected_relative = {
-        "macro": (25.716448, 16.41791),
-        "pcurve": (25.716448, 44.970149),
-        "loadmess": (111.194026, 44.970149),
-        "mapbutton": (25.716448, 77.970149),
-        "plooks": (25.716448, 106.970149),
-        "curve": (166.716448, 111.970149),
-    }
-    for kind, exp in expected_relative.items():
-        got = relative[kind]
-        assert abs(got[0] - exp[0]) <= 1e-5 and abs(got[1] - exp[1]) <= 1e-5, (kind, got, exp)
-
-    def inside(panel, rect):
-        x, y, w, h = panel
-        rx, ry, rw, rh = rect
-        eps = 1e-6
-        return (rx >= x - eps and ry >= y - eps
-                and rx + rw <= x + w + eps and ry + rh <= y + h + eps)
-
-    # Sanity-check slot 1 itself.
-    for kind in GROUP_MEMBER_ORDER:
-        bid = GROUP_MEMBER_MAPS[kind][1]
-        assert inside(panel_rect, top_box(rp, bid)["patching_rect"]), (kind, bid)
-
+    group_rects = layout["group_panel_rects"]
+    assert sorted(group_rects) == [str(i) for i in range(2, 9)], group_rects.keys()
     panel_ids = {1: "obj-3"}
-    pitch = panel_rect[3] + GROUP_VERTICAL_GAP
     for slot in range(2, 9):
-        top = panel_rect[1] + (slot - 1) * pitch
         panel_id = alloc.take()
         allocated.append(panel_id)
         new_panel = copy.deepcopy(template_panel)
         new_panel["id"] = panel_id
-        new_panel["patching_rect"] = [panel_rect[0], top, panel_rect[2], panel_rect[3]]
+        new_panel["patching_rect"] = list(group_rects[str(slot)])
         rp["boxes"].append({"box": new_panel})
         panel_ids[slot] = panel_id
-        for kind in GROUP_MEMBER_ORDER:
-            box = top_box(rp, GROUP_MEMBER_MAPS[kind][slot])
-            dx, dy = relative[kind]
-            w, h = sizes[kind]
-            box["patching_rect"] = [panel_rect[0] + dx, top + dy, w, h]
     return panel_ids
 
 
@@ -863,9 +824,11 @@ def apply_theme_dynamic_mapbutton(mp):
 def cleanup_legacy_mapbutton(mp):
     """Remove legacy bypass/UI plumbing left unreachable after Bypass removal."""
     # MapButton root: unused inlets (offset, bypass, Range bypass), p inactive,
-    # unused outlets, and the now-dead thispatcher.
+    # unused outlets (including the old p looks output obj-2), and the
+    # now-dead thispatcher.
     remove_patcher_boxes(mp, {
         "obj-3", "obj-5", "obj-8", "obj-23", "obj-31", "obj-6", "obj-10",
+        "obj-2",
     })
 
     mapping = find_box_by_text(mp, "p Mapping")["patcher"]
@@ -948,7 +911,7 @@ def cleanup_legacy_mapbutton(mp):
         [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mp["boxes"]
          if h["box"].get("maxclass") == "outlet"]
     )
-    assert [x[1] for x in mp_outlets] == ["obj-2", "obj-18", "obj-21"], mp_outlets
+    assert [x[1] for x in mp_outlets] == ["obj-18", "obj-21"], mp_outlets
     pm_inlets = sorted(
         [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mapping["boxes"]
          if h["box"].get("maxclass") == "inlet"]
@@ -1139,10 +1102,10 @@ def main() -> int:
         line(t_tracks_id, 0, s_tracks_id, 0),
     ])
 
-    # After legacy cleanup, each MapButton has only 2 inlets
-    # (signal, slot index) and 3 outlets (p looks state, curve, macro).
+    # After cleanup, each MapButton has 2 inlets (signal, slot index) and
+    # 2 outlets (curve, macro); the old p looks output is gone.
     bp_ids = {bid for bid, _ in MAP_INSTANCES}
-    out_index_map = {0: 0, 3: 1, 4: 2}
+    out_index_map = {3: 0, 4: 1}
     for ln in rp["lines"]:
         pl = ln["patchline"]
         if pl["source"][0] in bp_ids:
@@ -1159,7 +1122,7 @@ def main() -> int:
         assert bx.get("numinlets") == 4, (bid, bx.get("numinlets"))
         assert bx.get("numoutlets") == 5, (bid, bx.get("numoutlets"))
         bx["numinlets"] = 2
-        bx["numoutlets"] = 3
+        bx["numoutlets"] = 2
         lm_id = root_alloc.take(); ids_allocated.append(lm_id)
         lm = newobj(lm_id, f"loadmess setindex {n}", [940.0, 520.0 + n * 26.0, 120.0, 20.0])
         rp["boxes"].append(lm)
@@ -1187,18 +1150,8 @@ def main() -> int:
     for bid, n in MAP_INSTANCES:
         assert any(c[1] == (bid, 1) for c in root_cords), bid
 
-    # Clean the now-unused Bypass-inlet branch and the obsolete dial-name
-    # prepend from every p looks subpatcher. The route Map -> active 0/1
-    # path is still required by the numboxes.
-    for holder in rp["boxes"]:
-        box = holder["box"]
-        if box.get("text") == "p looks" and "patcher" in box:
-            remove_patcher_boxes(box["patcher"], {"obj-4", "obj-3", "obj-32"})
-            remaining = {h["box"]["id"] for h in box["patcher"]["boxes"]}
-            assert remaining == {
-                "obj-54", "obj-6", "obj-50", "obj-51", "obj-1",
-            }, (box["id"], remaining)
-            assert len(box["patcher"]["lines"]) == 5, (box["id"], len(box["patcher"]["lines"]))
+    # p looks subpatchers are removed; controls stay active by default.
+    assert not any(h["box"].get("text") == "p looks" for h in rp["boxes"])
 
     # noknob: replace the eight macro dials with live.numbox controls, then
     # recolour + dynamic theme and apply the user's saved layout.
@@ -1576,7 +1529,7 @@ def main() -> int:
 
     # Legacy-cleanup checks after round-trip serialization.
     rmp_boxes = {h["box"]["id"]: h["box"] for h in rmp["boxes"]}
-    for dead in ("obj-3", "obj-5", "obj-8", "obj-23", "obj-31", "obj-6", "obj-10"):
+    for dead in ("obj-3", "obj-5", "obj-8", "obj-23", "obj-31", "obj-6", "obj-10", "obj-2"):
         assert dead not in rmp_boxes, ("mapbutton dead box", dead)
     for dead in (
         "obj-52", "obj-41", "obj-56", "obj-13", "obj-54", "obj-55", "obj-64",
@@ -1605,18 +1558,11 @@ def main() -> int:
         [(remote_prepend_id, 0), ("obj-14", 0)]
     )
     assert [c[0] for c in final_pm_cords if c[1] == (remote_route_id, 0)] == [(js_id, 5)]
-    for holder in rrp["boxes"]:
-        box = holder["box"]
-        if box.get("text") == "p looks" and "patcher" in box:
-            sub = box["patcher"]
-            assert {h["box"]["id"] for h in sub["boxes"]} == {
-                "obj-54", "obj-6", "obj-50", "obj-51", "obj-1",
-            }
-            assert len(sub["lines"]) == 5
+    assert not any(box.get("text") == "p looks" for box in rrp_boxes.values())
     for bid, _ in MAP_INSTANCES:
         bx = rrp_boxes[bid]
-        assert bx["numinlets"] == 2 and bx["numoutlets"] == 3, bid
-        assert sorted(l["patchline"]["source"][1] for l in rrp["lines"] if l["patchline"]["source"][0] == bid) == [0, 1, 2]
+        assert bx["numinlets"] == 2 and bx["numoutlets"] == 2, bid
+        assert sorted(l["patchline"]["source"][1] for l in rrp["lines"] if l["patchline"]["source"][0] == bid) == [0, 1]
         assert sorted(l["patchline"]["destination"][1] for l in rrp["lines"] if l["patchline"]["destination"][0] == bid) == [0, 1]
 
     pr_box = {h["box"]["id"]: h["box"] for h in rrp["boxes"]}[pr_id]
@@ -1646,75 +1592,59 @@ def main() -> int:
         assert key not in rrp, key
     for bid, rect in layout["presentation_rects"].items():
         assert top_box(rrp, bid)["presentation_rect"] == rect, (bid, top_box(rrp, bid)["presentation_rect"], rect)
-    moved_slot_members = {
-        GROUP_MEMBER_MAPS[kind][slot]
-        for slot in range(2, 9)
-        for kind in GROUP_MEMBER_ORDER
-    }
     for bid, rect in layout.get("patching_rects", {}).items():
-        if bid in moved_slot_members:
-            continue
         assert top_box(rrp, bid)["patching_rect"] == rect, (bid, top_box(rrp, bid)["patching_rect"], rect)
 
-    # Edit-mode group layout: slot 1 preserved from the user's save, slots
-    # 2-8 mirrored into matching themed panels stacked beneath slot 1.
+    # Edit-mode group layout follows the user's saved 4x2 grid.
     template_panel = top_box(rrp, "obj-3")
     assert template_panel["maxclass"] == "panel"
     assert "presentation" not in template_panel and "presentation_rect" not in template_panel
-    panel_rect = template_panel["patching_rect"]
-    assert panel_rect == layout["patching_rects"]["obj-3"]
-    rel = {}
-    sizes = {}
-    for kind in GROUP_MEMBER_ORDER:
-        member = top_box(rrp, GROUP_MEMBER_MAPS[kind][1])
-        mrect = member["patching_rect"]
-        rel[kind] = (mrect[0] - panel_rect[0], mrect[1] - panel_rect[1])
-        sizes[kind] = (mrect[2], mrect[3])
-    pitch = panel_rect[3] + GROUP_VERTICAL_GAP
-    member_indices = {
-        h["box"]["id"]: i for i, h in enumerate(rrp["boxes"])
-    }
+    assert template_panel["patching_rect"] == layout["patching_rects"]["obj-3"]
+    member_indices = {h["box"]["id"]: i for i, h in enumerate(rrp["boxes"])}
     all_member_ids = [
         GROUP_MEMBER_MAPS[kind][slot]
         for slot in range(1, 9) for kind in GROUP_MEMBER_ORDER
     ]
     max_member_index = max(member_indices[bid] for bid in all_member_ids)
-    prev_panel_bottom = None
+
+    def inside(panel, rect):
+        x, y, w, h = panel
+        rx, ry, rw, rh = rect
+        eps = 1e-6
+        return (rx >= x - eps and ry >= y - eps
+                and rx + rw <= x + w + eps and ry + rh <= y + h + eps)
+
+    panel_rects = []
     for slot in range(1, 9):
         pid = group_panel_ids[slot]
         pbox = top_box(rrp, pid)
-        expected_panel = [
-            panel_rect[0], panel_rect[1] + (slot - 1) * pitch,
-            panel_rect[2], panel_rect[3],
-        ]
+        expected_panel = (
+            layout["patching_rects"]["obj-3"] if slot == 1
+            else layout["group_panel_rects"][str(slot)]
+        )
+        panel_rects.append(expected_panel)
         assert pbox["maxclass"] == "panel"
         assert "presentation" not in pbox and "presentation_rect" not in pbox
         assert color_expressions(pbox) == color_expressions(template_panel)
-        for a, b in zip(pbox["patching_rect"], expected_panel):
-            assert abs(a - b) <= 1e-6, (slot, pbox["patching_rect"], expected_panel)
+        assert pbox["patching_rect"] == expected_panel, (slot, pbox["patching_rect"], expected_panel)
         if slot >= 2:
             clone = copy.deepcopy(template_panel)
             clone["id"] = pid
             clone["patching_rect"] = expected_panel
             assert pbox == clone, slot
         assert member_indices[pid] > max_member_index, (slot, pid)
-        if prev_panel_bottom is not None:
-            assert expected_panel[1] >= prev_panel_bottom + GROUP_VERTICAL_GAP - 1e-6
-        prev_panel_bottom = expected_panel[1] + expected_panel[3]
         for kind in GROUP_MEMBER_ORDER:
             mid = GROUP_MEMBER_MAPS[kind][slot]
             mrect = top_box(rrp, mid)["patching_rect"]
-            expected = [
-                expected_panel[0] + rel[kind][0],
-                expected_panel[1] + rel[kind][1],
-                sizes[kind][0], sizes[kind][1],
-            ]
-            for a, b in zip(mrect, expected):
-                assert abs(a - b) <= 1e-6, (slot, kind, mid, mrect, expected)
-            assert mrect[0] >= expected_panel[0] - 1e-6
-            assert mrect[1] >= expected_panel[1] - 1e-6
-            assert mrect[0] + mrect[2] <= expected_panel[0] + expected_panel[2] + 1e-6
-            assert mrect[1] + mrect[3] <= expected_panel[1] + expected_panel[3] + 1e-6
+            assert mrect == layout["patching_rects"][mid], (slot, kind, mid)
+            assert inside(expected_panel, mrect), (slot, kind, mid, mrect, expected_panel)
+    # Panels must not overlap one another in the saved grid.
+    for i in range(len(panel_rects)):
+        ax, ay, aw, ah = panel_rects[i]
+        for j in range(i + 1, len(panel_rects)):
+            bx, by, bw, bh = panel_rects[j]
+            overlap = not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay)
+            assert not overlap, (i + 1, j + 1)
 
     # noknob presentation layout: each Macro numbox sits outside the panel,
     # left of its Map button row (positions preserved from the saved layout).
@@ -1765,7 +1695,7 @@ def main() -> int:
     # chain remains removed.
     assert "bgcolor" not in rrp
     assert "locked_bgcolor" not in rrp
-    assert rrp["editing_bgcolor"] == layout["root_attrs"]["editing_bgcolor"]
+    assert "editing_bgcolor" not in rrp
     assert rrp["saved_attribute_attributes"] == layout["root_attrs"]["saved_attribute_attributes"]
     for bid in BACKGROUND_BOXES:
         assert bid not in rrp_boxes, bid
@@ -1899,7 +1829,7 @@ def main() -> int:
 
     root_msgs = all_message_texts(rrp)
     mb_msgs = all_message_texts(rmp)
-    assert root_msgs and mb_msgs
+    assert mb_msgs
     for label, msgs, allowed in (
         ("root", root_msgs, allowed_root_dyn),
         ("mapbutton", mb_msgs, allowed_mb_dyn),
