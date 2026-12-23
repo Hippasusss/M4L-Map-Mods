@@ -510,6 +510,32 @@ def apply_user_layout(rp):
         rp[key] = copy.deepcopy(value)
     rp["parameters"] = copy.deepcopy(layout["parameters"])
 
+    # Clear stale base/previous cord routing, then apply the user's saved
+    # midpoints/order so hand-routed patch cords survive a rebuild.
+    for ln in rp.get("lines", []):
+        pl = ln["patchline"]
+        pl.pop("midpoints", None)
+        pl.pop("order", None)
+    routing = layout.get("line_routing", {})
+    if routing:
+        lines_by_key = {}
+        for ln in rp.get("lines", []):
+            pl = ln["patchline"]
+            key = (
+                f"{pl['source'][0]}:{pl['source'][1]}->"
+                f"{pl['destination'][0]}:{pl['destination'][1]}"
+            )
+            assert key not in lines_by_key, key
+            lines_by_key[key] = pl
+        missing = sorted(set(routing) - set(lines_by_key))
+        assert not missing, missing
+        for key, attrs in routing.items():
+            pl = lines_by_key[key]
+            if "midpoints" in attrs:
+                pl["midpoints"] = copy.deepcopy(attrs["midpoints"])
+            if "order" in attrs:
+                pl["order"] = attrs["order"]
+
 
 def add_group_panels(rp, alloc, allocated):
     """Add the eight 4x2 edit-mode group panels behind the slot controls."""
@@ -922,6 +948,26 @@ def finalize_user_layout(rp):
         assert key not in rp, key
     assert rp["parameters"] == layout["parameters"]
     assert rp["boxes"][-1]["box"]["id"] == "obj-7"
+
+    routing = layout.get("line_routing", {})
+    lines_by_key = {}
+    for l in rp["lines"]:
+        pl = l["patchline"]
+        key = (
+            f"{pl['source'][0]}:{pl['source'][1]}->"
+            f"{pl['destination'][0]}:{pl['destination'][1]}"
+        )
+        lines_by_key[key] = pl
+    for key, attrs in routing.items():
+        pl = lines_by_key[key]
+        if "midpoints" in attrs:
+            assert pl.get("midpoints") == attrs["midpoints"], (key, "midpoints")
+        else:
+            assert "midpoints" not in pl, (key, "stale midpoints")
+        if "order" in attrs:
+            assert pl.get("order") == attrs["order"], (key, "order")
+        else:
+            assert "order" not in pl, (key, "stale order")
 
     remaining = {h["box"]["id"] for h in rp["boxes"]}
     for l in rp["lines"]:
