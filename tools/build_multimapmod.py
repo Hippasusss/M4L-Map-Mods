@@ -724,19 +724,6 @@ def recolour_mapbutton(mp):
 
     recolour_lines(mp)
 
-    # p mapped: idle "Map" label is yellow; mapped label is black on yellow.
-    mapped = find_box_by_text(mp, "p mapped")["patcher"]
-    set_msg(
-        top_box(mapped, "obj-4"),
-        "activetextcolor 0.28 0.84 1. 1.",
-        f"activetextcolor {MSG_YELLOW_1}",
-    )
-    set_msg(
-        top_box(mapped, "obj-3"),
-        "activetextcolor 1. 1. 1. 0.5",
-        f"activetextcolor {MSG_BLACK}",
-    )
-
     # p color: yellow active-bgon intensity pulse (0.5 <-> 1.0), EF-style.
     colour_p = find_box_by_text(mp, "p color")["patcher"]
     set_msg(
@@ -750,31 +737,7 @@ def recolour_mapbutton(mp):
         f"activebgoncolor {MSG_YELLOW_1}",
     )
 
-    # p changeButtonStates: yellow numbox text, X colors, Map black/yellow.
-    states = find_box_by_text(mp, "p changeButtonStates")["patcher"]
-    for bid in ("obj-22", "obj-23"):
-        set_msg(
-            top_box(states, bid),
-            "textcolor 1. 1. 1. 0.5",
-            f"textcolor {MSG_YELLOW_1}",
-        )
-    set_msg(
-        top_box(states, "obj-7"),
-        "textcolor 0.28 0.84 1. 1.",
-        f"textcolor {MSG_YELLOW_1}",
-    )
-    set_msg(
-        top_box(states, "obj-20"),
-        "activetextcolor 1. 1. 1. 0.5",
-        f"activetextcolor {MSG_YELLOW_1}",
-    )
-    set_msg(
-        top_box(states, "obj-15"),
-        "activebgoncolor 0.28 0.84 1. 1.",
-        f"activebgoncolor {MSG_YELLOW_1}",
-    )
-
-    # p Mapping: mapped/unmapped Map button colors (yellow/black; no cyan).
+    # p Mapping: mapped/unmapped Map button state colors (yellow/black).
     mapping = find_box_by_text(mp, "p Mapping")["patcher"]
     set_msg(
         top_box(mapping, "obj-60"),
@@ -785,16 +748,6 @@ def recolour_mapbutton(mp):
         top_box(mapping, "obj-59"),
         "activebgcolor 0.28 0.84 1. 1.",
         f"activebgcolor {MSG_YELLOW_1}",
-    )
-    set_msg(
-        top_box(mapping, "obj-48"),
-        "bordercolor 0.28 0.84 1. 1.",
-        f"bordercolor {MSG_YELLOW_1}",
-    )
-    set_msg(
-        top_box(mapping, "obj-46"),
-        "bordercolor 0.27 0.29 0.31 1.",
-        f"bordercolor {MSG_YELLOW_1}",
     )
     set_msg(
         top_box(mapping, "obj-43"),
@@ -910,18 +863,10 @@ def apply_theme_dynamic_mapbutton(mp):
         patcher = find_box_by_text(mp, patcher_name)["patcher"]
         top_box(patcher, box_id)["text"] = text
 
-    dyn("p mapped", "obj-4", f'activetextcolor {DYN_YELLOW}')
-    dyn("p mapped", "obj-3", f'activetextcolor {DYN_DARK}')
     dyn("p color", "obj-9", f'activebgoncolor {DYN_DARK}')
     dyn("p color", "obj-2", f'activebgoncolor {DYN_YELLOW}')
-    for bid in ("obj-22", "obj-23", "obj-7"):
-        dyn("p changeButtonStates", bid, f'textcolor {DYN_YELLOW}')
-    dyn("p changeButtonStates", "obj-20", f'activetextcolor {DYN_YELLOW}')
-    dyn("p changeButtonStates", "obj-15", f'activebgoncolor {DYN_YELLOW}')
     dyn("p Mapping", "obj-60", f'activebgcolor {DYN_DARK}')
     dyn("p Mapping", "obj-59", f'activebgcolor {DYN_YELLOW}')
-    dyn("p Mapping", "obj-48", f'bordercolor {DYN_YELLOW}')
-    dyn("p Mapping", "obj-46", f'bordercolor {DYN_YELLOW}')
     dyn("p Mapping", "obj-43", f'activetextcolor {DYN_DARK}')
     dyn("p Mapping", "obj-42", f'activetextcolor {DYN_YELLOW}')
 
@@ -1026,6 +971,60 @@ def cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id):
         if pl["destination"][0] == mapping_id and pl["destination"][1] == 4:
             pl["destination"][1] = 3
 
+    # Remove dead colour-message plumbing from the MapButton:
+    # - p mapped only emitted colour strings into a button that ignores them;
+    #   feed the Map button's item outlet straight to the refresh button.
+    # - p changeButtonStates only had static textcolor and duplicate Map
+    #   state colour messages; the controls already use native expressions
+    #   and p Mapping owns the real mapped/unmapped state colours.
+    # - p Mapping sent the same bordercolor in both branches, already covered
+    #   by the Map button's native bordercolor expression.
+    remove_patcher_boxes(mp, {"obj-7"})
+    mp["lines"].append(line("obj-19", 1, "obj-12", 0))
+    remove_patcher_boxes(states, {
+        "obj-7", "obj-9", "obj-15", "obj-20", "obj-22", "obj-23", "obj-5",
+    })
+    remove_patcher_boxes(mapping, {"obj-46", "obj-48"})
+
+    # p changeButtonStates is now a 2-outlet patcher (hidden/ignoreclick/
+    # active -> X, mapped-state trigger -> sel 1 -> p color). Reindex its
+    # outgoing cords and drop the colour-bus cords to the root outlet and
+    # Max/Min numboxes.
+    kept_lines = []
+    cbs_out_counts = {0: 0, 1: 0, 2: 0, 3: 0}
+    for ln in mp["lines"]:
+        pl = ln["patchline"]
+        if pl["source"][0] == cbs_id:
+            idx = pl["source"][1]
+            dest = pl["destination"]
+            cbs_out_counts[idx] = cbs_out_counts.get(idx, 0) + 1
+            if idx == 0:
+                assert dest[0] in ("obj-18", "obj-20", "obj-26"), pl
+                continue
+            if idx == 2:
+                assert dest[0] == "obj-19", pl
+                continue
+            if idx == 1:
+                assert dest[0] == "obj-15", pl
+                pl["source"][1] = 0
+            elif idx == 3:
+                assert dest[0] == "obj-11", pl
+                pl["source"][1] = 1
+            else:
+                raise AssertionError(pl)
+        kept_lines.append(ln)
+    mp["lines"] = kept_lines
+    assert cbs_out_counts == {0: 3, 1: 1, 2: 1, 3: 1}, cbs_out_counts
+    remove_patcher_boxes(mp, {"obj-18"})
+
+    # Keep subpatcher port metadata accurate after outlet removal.
+    for name, nin, nout in (("p Mapping", 4, 4), ("p changeButtonStates", 1, 2)):
+        box = next(h["box"] for h in mp["boxes"] if h["box"].get("text") == name)
+        box["numinlets"] = nin
+        box["numoutlets"] = nout
+        if isinstance(box.get("outlettype"), list):
+            box["outlettype"] = box["outlettype"][:nout]
+
     mp_inlets = sorted(
         [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mp["boxes"]
          if h["box"].get("maxclass") == "inlet"]
@@ -1035,7 +1034,7 @@ def cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id):
         [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mp["boxes"]
          if h["box"].get("maxclass") == "outlet"]
     )
-    assert [x[1] for x in mp_outlets] == ["obj-18"], mp_outlets
+    assert mp_outlets == [], mp_outlets
     pm_inlets = sorted(
         [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mapping["boxes"]
          if h["box"].get("maxclass") == "inlet"]
@@ -1046,7 +1045,20 @@ def cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id):
          if h["box"].get("maxclass") == "outlet"]
     )
     assert [x[1] for x in pm_outlets] == ["obj-1", "obj-4", "obj-9", "obj-39"], pm_outlets
+    cbs_outlets = sorted(
+        [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in states["boxes"]
+         if h["box"].get("maxclass") == "outlet"]
+    )
+    assert [x[1] for x in cbs_outlets] == ["obj-37", "obj-19"], cbs_outlets
+    mp_cords = cord_set(mp["lines"])
+    assert (("obj-19", 1), ("obj-12", 0)) in mp_cords
+    assert not any(
+        c[0][0] == "obj-7" or c[1][0] == "obj-7" or c[0][0] == "obj-18"
+        or c[1][0] == "obj-18"
+        for c in mp_cords
+    )
     assert not any(h["box"].get("text") == "p inactive" for h in mp["boxes"])
+    assert not any(h["box"].get("text") == "p mapped" for h in mp["boxes"])
 
 
 def main() -> int:
@@ -1211,15 +1223,22 @@ def main() -> int:
     )
 
     # MapButton bpatcher instances: after cleanup they have 2 inlets
-    # (signal, slot index) and 1 outlet (Curve numbox control).
+    # (signal, slot index) and no outlets (the old colour-message bus to
+    # Curve numboxes is gone; those numboxes use native theme expressions).
     bp_ids = {bid for bid, _ in MAP_INSTANCES}
+    kept_lines = []
+    removed_bp_sources = 0
     for ln in rp["lines"]:
         pl = ln["patchline"]
         if pl["source"][0] in bp_ids:
             assert pl["source"][1] == 3, (pl["source"], pl)
-            pl["source"][1] = 0
+            removed_bp_sources += 1
+            continue
         if pl["destination"][0] in bp_ids:
             assert pl["destination"][1] == 0, (pl["destination"], pl)
+        kept_lines.append(ln)
+    rp["lines"] = kept_lines
+    assert removed_bp_sources == len(MAP_INSTANCES), removed_bp_sources
 
     root_boxes_by_id = {h["box"]["id"]: h["box"] for h in rp["boxes"]}
     for bid, n in MAP_INSTANCES:
@@ -1228,7 +1247,8 @@ def main() -> int:
         assert bx.get("varname", "").startswith("M4L.MapButtonMultiSingle"), (bid, bx.get("varname"))
         assert bx.get("numinlets") == 3, (bid, bx.get("numinlets"))
         bx["numinlets"] = 2
-        bx["numoutlets"] = 1
+        bx["numoutlets"] = 0
+        bx["outlettype"] = []
         lm_id = root_alloc.take(); ids_allocated.append(lm_id)
         lm = newobj(lm_id, f"loadmess setindex {n}", [940.0, 520.0 + n * 26.0, 120.0, 20.0])
         rp["boxes"].append(lm)
@@ -1735,14 +1755,14 @@ def main() -> int:
     assert_color(top_box(rrp, "obj-4")["needlecolor"], NEEDLE_GREY)
     assert_color(top_box(rrp, "obj-4")["activedialcolor"], CYAN)
 
-    # Every nested patch canvas (p curve, p scale, p mapped, p color,
+    # Every nested patch canvas (p curve, p scale, p color,
     # p changeButtonStates, p Mapping, Range~, ...) is black.
     nested_root = [b["patcher"] for _, b in iter_boxes(rrp) if "patcher" in b]
     assert nested_root
     for sub in nested_root:
         assert_color(sub.get("bgcolor"), BLACK)
     nested_mb = [b["patcher"] for _, b in iter_boxes(rmp) if "patcher" in b]
-    assert len(nested_mb) == 10, len(nested_mb)
+    assert len(nested_mb) == 9, len(nested_mb)
     for sub in nested_mb:
         assert_color(sub.get("bgcolor"), BLACK)
 
@@ -2083,7 +2103,11 @@ def main() -> int:
         assert colour_attrs_targeting(rmp, [bid]) == {}
         assert color_expressions(top_box(rmp, bid)) == minmax_expr_expected, bid
     # State-transition subpatchers inside MapButton use yellow/dark only.
-    for mr in ("p mapped", "p color", "p changeButtonStates", "p Mapping"):
+    # p mapped and all dead/duplicate colour messages are gone; p color keeps
+    # its pulse messages and p Mapping keeps only the mapped/unmapped state
+    # colours.
+    assert not any(z.get("text") == "p mapped" for z in rmp["boxes"])
+    for mr in ("p color", "p changeButtonStates", "p Mapping"):
         patcher = find_box_by_text(rmp, mr)["patcher"]
         seen = set()
         for h in patcher["boxes"]:
@@ -2094,14 +2118,31 @@ def main() -> int:
             quoted = re.findall(r'"[^"]*"', txt)
             if not quoted:
                 continue
+            if mr == "p changeButtonStates":
+                raise AssertionError(("unexpected colour message", mr, box.get("id"), txt))
             assert len(quoted) == 1 and quoted[0] in (DYN_YELLOW, DYN_DARK), (
                 mr, box.get("id"), txt,
             )
             seen.add(quoted[0])
         if mr == "p changeButtonStates":
-            assert seen == {DYN_YELLOW}, (mr, seen)
+            assert seen == set(), (mr, seen)
         else:
             assert DYN_YELLOW in seen and DYN_DARK in seen, (mr, seen)
+    re_cbs = find_box_by_text(rmp, "p changeButtonStates")["patcher"]
+    re_cbs_boxes = {h["box"]["id"]: h["box"] for h in re_cbs["boxes"]}
+    for bid in ("obj-5", "obj-7", "obj-9", "obj-15", "obj-20", "obj-22", "obj-23"):
+        assert bid not in re_cbs_boxes, ("p changeButtonStates dead box", bid)
+    cbs_ports = sorted(
+        (h["box"]["patching_rect"][0], h["box"]["id"])
+        for h in re_cbs["boxes"] if h["box"].get("maxclass") == "outlet"
+    )
+    assert [x[1] for x in cbs_ports] == ["obj-37", "obj-19"], cbs_ports
+    mb_cords = cord_set(rmp["lines"])
+    assert (("obj-19", 1), ("obj-12", 0)) in mb_cords
+    assert (("obj-9", 0), ("obj-15", 0)) in mb_cords
+    assert (("obj-9", 1), ("obj-11", 0)) in mb_cords
+    assert not any(c[0][0] == "obj-18" or c[1][0] == "obj-18" for c in mb_cords)
+    assert not any(c[0][0] == "obj-7" or c[1][0] == "obj-7" for c in mb_cords)
 
     # Legacy background/collapse/p-looks cleanup and single live.thisdevice.
     re_root_boxes = {h["box"]["id"]: h["box"] for h in rrp["boxes"]}
@@ -2114,13 +2155,15 @@ def main() -> int:
     assert not any(z.get("text") == "p looks" for z in re_root_boxes.values())
     for bid in ("obj-2", "obj-3", "obj-5", "obj-6", "obj-8", "obj-10", "obj-31"):
         assert bid not in re_mb_boxes, bid
+    assert "obj-18" not in re_mb_boxes
     assert not any(z.get("text") == "p inactive" for z in re_mb_boxes.values())
+    assert not any(z.get("text") == "p mapped" for z in re_mb_boxes.values())
     re_pm = find_box_by_text(rmp, "p Mapping")["patcher"]
     re_pm_boxes = {h["box"]["id"]: h["box"] for h in re_pm["boxes"]}
     for bid in (
-        "obj-13", "obj-27", "obj-41", "obj-49", "obj-50", "obj-51", "obj-52",
-        "obj-53", "obj-54", "obj-55", "obj-56", "obj-64", "obj-66", "obj-68",
-        "obj-69", "obj-280", "obj-281", "obj-282", "obj-283",
+        "obj-13", "obj-27", "obj-41", "obj-46", "obj-48", "obj-49", "obj-50",
+        "obj-51", "obj-52", "obj-53", "obj-54", "obj-55", "obj-56", "obj-64",
+        "obj-66", "obj-68", "obj-69", "obj-280", "obj-281", "obj-282", "obj-283",
     ):
         assert bid not in re_pm_boxes, bid
     assert not any(
@@ -2133,7 +2176,11 @@ def main() -> int:
     )
     for bid, _ in MAP_INSTANCES:
         bp = re_root_boxes[bid]
-        assert bp["numinlets"] == 2 and bp["numoutlets"] == 1, bid
+        assert bp["numinlets"] == 2 and bp["numoutlets"] == 0, bid
+        assert bp.get("outlettype") == [], bid
+        assert not any(
+            l["patchline"]["source"][0] == bid for l in rrp["lines"]
+        ), bid
     live_this = [
         h["box"] for h in rrp["boxes"] if h["box"].get("text") == "live.thisdevice"
     ]
