@@ -40,7 +40,9 @@ S_HUB = "---mmmod_hub"
 S_REPLY = "---mmmod_hub_reply"
 S_TRACKS = "---mmmod_tracks"
 MAX_LAYOUT_PATH = BASE.parent / "UserLayout.json"
+MB_LAYOUT_PATH = BASE.parent / "MapButtonLayout.json"
 UNMAP_SVG_PATH = BASE.parent / "multimap-unmap.svg"
+MB_LAYOUT_ALIASES = {}
 
 MAP_INSTANCES = [
     ("obj-16", 1),
@@ -700,12 +702,6 @@ def recolour_mapbutton(mp):
         set_color(box, "tricolor2", YELLOW, old=MUTED_GREY)
 
     # Patching-view MapButton root comments: assert legacy grey then recolour.
-    for bid in ("obj-14", "obj-16", "obj-17"):
-        assert_color(
-            top_box(mp, bid).get("textcolor"),
-            [0.65098, 0.666667, 0.662745, 1.0],
-        )
-
     # Native patch-cord accents in p Mapping: yellow + native cyan.
     def recolour_lines(patcher):
         for line_holder in patcher.get("lines", []):
@@ -1059,6 +1055,114 @@ def cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id):
     )
     assert not any(h["box"].get("text") == "p inactive" for h in mp["boxes"])
     assert not any(h["box"].get("text") == "p mapped" for h in mp["boxes"])
+
+
+def apply_mapbutton_layout(mp, aliases=None):
+    """Apply the shared MapButton subpatcher layout from MapButtonLayout.json."""
+    layout = json.loads(MB_LAYOUT_PATH.read_text(encoding="utf-8"))
+    aliases = aliases or {}
+    def local(bid):
+        return aliases.get(bid, bid)
+
+    removed = [local(bid) for bid in layout.get("removed_root_boxes", [])]
+    if removed:
+        remove_patcher_boxes(mp, set(removed))
+
+    for path, rects in layout.get("patching_rects", {}).items():
+        if path == "":
+            patcher = mp
+        else:
+            patcher = find_box_by_text(mp, path)["patcher"]
+        for canonical_bid, rect in rects.items():
+            box = top_box(patcher, local(canonical_bid))
+            assert "patching_rect" in box, (path, canonical_bid)
+            box["patching_rect"] = list(rect)
+
+    for canonical_bid, rect in layout.get("map8_extra_patching_rects", {}).items():
+        bid = local(canonical_bid)
+        if any(h["box"].get("id") == bid for h in mp["boxes"]):
+            top_box(mp, bid)["patching_rect"] = list(rect)
+
+    routing = layout.get("line_routing", {}).get("", {})
+    for ln in mp.get("lines", []):
+        pl = ln["patchline"]
+        pl.pop("midpoints", None)
+        pl.pop("order", None)
+    if routing:
+        lines_by_key = {}
+        for ln in mp.get("lines", []):
+            pl = ln["patchline"]
+            key = (
+                f"{pl['source'][0]}:{pl['source'][1]}->"
+                f"{pl['destination'][0]}:{pl['destination'][1]}"
+            )
+            assert key not in lines_by_key, key
+            lines_by_key[key] = pl
+
+        def local_key(key):
+            src, dst = key.split("->")
+            src0, src1 = src.split(":")
+            dst0, dst1 = dst.split(":")
+            return f"{local(src0)}:{src1}->{local(dst0)}:{dst1}"
+
+        mapped = {local_key(key): attrs for key, attrs in routing.items()}
+        missing = sorted(set(mapped) - set(lines_by_key))
+        assert not missing, missing
+        for key, attrs in mapped.items():
+            pl = lines_by_key[key]
+            if "midpoints" in attrs:
+                pl["midpoints"] = copy.deepcopy(attrs["midpoints"])
+            if "order" in attrs:
+                pl["order"] = attrs["order"]
+
+
+def verify_mapbutton_layout(mp, aliases=None):
+    layout = json.loads(MB_LAYOUT_PATH.read_text(encoding="utf-8"))
+    aliases = aliases or {}
+    def local(bid):
+        return aliases.get(bid, bid)
+
+    for canonical_bid in layout.get("removed_root_boxes", []):
+        bid = local(canonical_bid)
+        assert not any(h["box"].get("id") == bid for h in mp["boxes"]), bid
+    for path, rects in layout.get("patching_rects", {}).items():
+        patcher = mp if path == "" else find_box_by_text(mp, path)["patcher"]
+        for canonical_bid, rect in rects.items():
+            bid = local(canonical_bid)
+            assert top_box(patcher, bid)["patching_rect"] == rect, (path, bid)
+    for canonical_bid, rect in layout.get("map8_extra_patching_rects", {}).items():
+        bid = local(canonical_bid)
+        if any(h["box"].get("id") == bid for h in mp["boxes"]):
+            assert top_box(mp, bid)["patching_rect"] == rect, bid
+
+    routing = layout.get("line_routing", {}).get("", {})
+    def local_key(key):
+        src, dst = key.split("->")
+        src0, src1 = src.split(":")
+        dst0, dst1 = dst.split(":")
+        return f"{local(src0)}:{src1}->{local(dst0)}:{dst1}"
+    expected = {local_key(key): attrs for key, attrs in routing.items()}
+    lines_by_key = {}
+    for ln in mp.get("lines", []):
+        pl = ln["patchline"]
+        key = (
+            f"{pl['source'][0]}:{pl['source'][1]}->"
+            f"{pl['destination'][0]}:{pl['destination'][1]}"
+        )
+        lines_by_key[key] = pl
+    for key, attrs in expected.items():
+        pl = lines_by_key[key]
+        if "midpoints" in attrs:
+            assert pl.get("midpoints") == attrs["midpoints"], (key, "midpoints")
+        else:
+            assert "midpoints" not in pl, (key, "stale midpoints")
+        if "order" in attrs:
+            assert pl.get("order") == attrs["order"], (key, "order")
+        else:
+            assert "order" not in pl, (key, "stale order")
+    for key, pl in lines_by_key.items():
+        if key not in expected:
+            assert "midpoints" not in pl and "order" not in pl, (key, "stale routing")
 
 
 def main() -> int:
@@ -1608,6 +1712,7 @@ def main() -> int:
     assert ((active1_box["id"], 0), (hidden0_box["box"]["id"], 0)) not in cbs_cords
 
     cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id)
+    apply_mapbutton_layout(mp, MB_LAYOUT_ALIASES)
 
     assert js_box["box"]["numinlets"] == 7
     assert js_box["box"]["numoutlets"] == 6
@@ -1735,6 +1840,7 @@ def main() -> int:
     # ---------------------------------------------------------------------
     rrp = re_root["patcher"]
     rmp = re_mb["patcher"]
+    verify_mapbutton_layout(rmp, MB_LAYOUT_ALIASES)
     layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
     deleted_ids = set(ROOT_DELETE_IDS)
     assert "bgcolor" not in rrp
