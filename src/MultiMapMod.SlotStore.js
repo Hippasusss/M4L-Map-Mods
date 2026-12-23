@@ -19,6 +19,7 @@ var slotIndex = 0;
 var record = null;
 var pendingStates = {};
 var lastEmittedId = 0;
+var lastObservedId = 0;
 var lastTargetId = 0;
 var registryLoaded = false;
 var legacySeenId = 0;
@@ -29,7 +30,6 @@ var mapTask = new Task(mapTaskTick, this);
 var obsTask = new Task(obsTaskTick, this);
 var rawTask = new Task(rawTaskTick, this);
 var trackTask = new Task(trackTaskTick, this);
-var obsRefreshTask = new Task(obsRefreshTick, this);
 var pendingMapId = 0;
 var pendingObsId = -1;
 var pendingRaw = null;
@@ -72,8 +72,9 @@ function scheduleRaw(a) {
 }
 // Event-driven track-list change from the root observer. Debounce briefly so
 // a drag that produces several notifications results in one resolve pass.
+// Ignore initial startup notifications until the registry restore is done.
 function scheduleTracks() {
-    if (!record) return;
+    if (!record || !registryLoaded) return;
     trackTask.cancel();
     trackTask.interval = 150;
     trackTask.repeat(1);
@@ -113,16 +114,6 @@ function trackTaskTick() {
         startRetry(4, 250);
     }
 }
-function obsRefreshTick() {
-    if (!record) return;
-    if (attemptResolve()) cancelRetry();
-}
-function scheduleObsRefresh() {
-    if (!record) return;
-    obsRefreshTask.cancel();
-    obsRefreshTask.interval = 40;
-    obsRefreshTask.repeat(1);
-}
 function mapid() { safeCall("mapid", mapidImpl, [arrayfromargs(arguments)]); }
 function text() { scheduleRaw(arrayfromargs(arguments)); }
 function rawtext() { scheduleRaw(arrayfromargs(arguments)); }
@@ -150,9 +141,11 @@ function setindexImpl(n) {
     slotIndex = Number(n);
     if (!bootArmed && slotIndex > 0) {
         bootArmed = true;
+        // The root pattr restore broadcasts the registry state to every
+        // slot shortly after load. Only query the hub as a single fallback
+        // if that broadcast has not arrived yet.
         bootTask.interval = 400;
-        bootTask.repeat(2);
-        outlet(1, "mmmodquery", String(slotIndex));
+        bootTask.repeat(1);
     }
     var key = String(slotIndex);
     if (pendingStates.hasOwnProperty(key)) {
@@ -525,8 +518,8 @@ function migrateLegacy(n) {
 }
 
 function bootFallback() {
-    if (slotIndex > 0) outlet(1, "mmmodquery", String(slotIndex));
     if (registryLoaded) return;
+    if (slotIndex > 0) outlet(1, "mmmodquery", String(slotIndex));
     registryLoaded = true;
     if (!record && legacySeenId > 0) migrateLegacy(legacySeenId);
 }
@@ -546,6 +539,7 @@ function onNewMap(n) {
     reassertRemote(n);
     if (rec) applyDisplay(record); else clearDisplay();
     lastEmittedId = n; // the legacy observer path already received this id
+    lastObservedId = n; // skip the duplicate observer confirmation echo
     if (!rec) startRetry();
 }
 
@@ -561,17 +555,19 @@ function onObserved(n) {
                 legacySeenId = n;
                 return;
             }
+            lastObservedId = n;
             migrateLegacy(n);
             return;
         }
         if (Number(record.id) === n) {
-            // Observer confirmation / relocation notification. Do not query
-            // LiveAPI synchronously here; schedule a single deferred refresh so
-            // path changes (track moves) update the record and labels.
+            // Observer confirmation. The track-list observer owns path
+            // relocation, so an unchanged id needs no LiveAPI resolve pass.
             applyDisplay(record);
             cancelRetry();
-            reassertRemote(n);
-            scheduleObsRefresh();
+            if (lastObservedId !== n) {
+                lastObservedId = n;
+                reassertRemote(n);
+            }
         } else {
             // The legacy observer announced some other id than the registry
             // record. If the registry record still resolves, trust it and
@@ -583,6 +579,7 @@ function onObserved(n) {
                 record = adopted ? adopted : minimalRecord(n);
                 lastTargetId = n;
                 lastEmittedId = n;
+                lastObservedId = n;
                 hubSet(record);
                 reassertRemote(n);
                 cancelRetry();
@@ -599,6 +596,7 @@ function onObserved(n) {
 
     // id 0: the target vanished or was temporarily invalidated.
     // Do not discard the stored record; try to re-resolve it.
+    lastObservedId = 0;
     if (record) {
         lastEmittedId = 0;
         clearDisplay(); // let the raw "text Map" clear the UI while retrying
@@ -613,6 +611,7 @@ function onUserUnmap() {
     record = null;
     lastTargetId = 0;
     lastEmittedId = 0;
+    lastObservedId = 0;
     clearDisplay();
     hubClear();
 }
@@ -625,6 +624,7 @@ function clearLostMapping() {
     record = null;
     lastTargetId = 0;
     lastEmittedId = 0;
+    lastObservedId = 0;
     legacySeenId = 0;
     clearDisplay(true);
     outlet(0, "id", 0);
@@ -684,7 +684,24 @@ function apiFromId(id) {
     return null;
 }
 
-function metaFromApi(api, forcedId) {
+function copyRecord(rec) {
+    if (!rec) return null;
+    var pi = rec.paramIndex;
+    return {
+        id: Number(rec.id) || 0,
+        path: String(rec.path || ""),
+        name: String(rec.name || ""),
+        trackId: Number(rec.trackId) || 0,
+        trackName: String(rec.trackName || ""),
+        rel: String(rec.rel || ""),
+        devRel: String(rec.devRel || ""),
+        deviceId: Number(rec.deviceId) || 0,
+        deviceName: String(rec.deviceName || ""),
+        paramIndex: (pi === undefined || pi === null || pi === "") ? -1 : Number(pi)
+    };
+}
+
+function metaFromApi(api, forcedId, previous) {
     if (!apiIsValid(api)) return null;
     var id = forcedId;
     try {
@@ -702,25 +719,40 @@ function metaFromApi(api, forcedId) {
     var path = apiPath(api);
     var name = apiString(api, "name");
     if (!path || !name) return null;
-    return makeRecord(id, path, name);
+    return makeRecord(id, path, name, previous);
 }
 
-function metaFromId(id) {
+function metaFromId(id, previous) {
     var api = apiFromId(id);
     if (!api) return null;
-    return metaFromApi(api, Number(id));
+    return metaFromApi(api, Number(id), previous);
 }
 
-function metaFromPath(path) {
+function metaFromPath(path, previous) {
     if (!path) return null;
     try {
         var api = new LiveAPI(null, path);
         var id = Number(api.id);
         if (!(id > 0)) return null;
-        return metaFromApi(api, id);
+        return metaFromApi(api, id, previous);
     } catch (e) {
         return null;
     }
+}
+
+// Fast restore validation: one LiveAPI lookup and two property reads. If the
+// object is alive at the same path, cached metadata is still valid and we
+// skip track/device/parameter child lookups entirely.
+function fastValidateRecord(rec) {
+    if (!rec || !(Number(rec.id) > 0) || !rec.path) return null;
+    try {
+        var api = new LiveAPI(null, "id " + rec.id);
+        if (Number(api.id) !== Number(rec.id)) return null;
+        var p = api.unquotedpath;
+        if (p === undefined || p === null || !String(p).length) p = api.path;
+        if (p && String(p) === String(rec.path)) return copyRecord(rec);
+    } catch (e) {}
+    return null;
 }
 
 function isNumberToken(s) {
@@ -791,7 +823,13 @@ function apiFromPath(path) {
     return null;
 }
 
-function makeRecord(id, path, name) {
+function makeRecord(id, path, name, previous) {
+    if (previous &&
+        Number(previous.id) === Number(id) &&
+        String(previous.path) === String(path) &&
+        String(previous.name) === String(name)) {
+        return copyRecord(previous);
+    }
     var m = parsePath(path);
     return {
         id: Number(id),
@@ -945,17 +983,21 @@ function searchByTrackName(rec) {
     return null;
 }
 
-function resolveRecord(rec) {
+function resolveRecord(rec, reuseMeta) {
     if (!rec) return null;
     var cand = null;
 
     // 1. Persistent id is still the same live object.
-    cand = metaFromId(rec.id);
+    if (reuseMeta) {
+        cand = fastValidateRecord(rec);
+        if (cand) return cand;
+    }
+    cand = metaFromId(rec.id, reuseMeta ? rec : null);
     if (cand && identityMatches(cand, rec)) return cand;
 
     // 2. Saved path still resolves to the same object (identity checked).
     if (rec.path) {
-        cand = metaFromPath(rec.path);
+        cand = metaFromPath(rec.path, reuseMeta ? rec : null);
         if (cand && identityMatches(cand, rec)) return cand;
     }
 
@@ -994,7 +1036,10 @@ function resolveRecord(rec) {
 
 function attemptResolve(force) {
     if (!record) return false;
-    var res = resolveRecord(record);
+    // Only full refreshes (track-list changes / new mappings) re-read
+    // child metadata; restore validation reuses cached metadata when the
+    // parameter id and path are unchanged.
+    var res = resolveRecord(record, !force);
     if (!res) {
         lastEmittedId = 0; // ensure a later success re-emits even with same id
         clearDisplay();
@@ -1009,9 +1054,13 @@ function attemptResolve(force) {
     }
     if (changed) hubSet(record);
     applyDisplay(record);
-    if (force || pathChanged || lastEmittedId !== Number(res.id)) {
+    var idChanged = lastEmittedId !== Number(res.id);
+    if (idChanged) {
         lastEmittedId = Number(res.id);
+        lastObservedId = Number(res.id);
         outlet(0, "id", Number(res.id));
+        reassertRemote(res.id);
+    } else if (force || pathChanged) {
         reassertRemote(res.id);
     }
     return true;
@@ -1049,6 +1098,5 @@ function cancelRetry() {
 
 function stopAll() {
     trackTask.cancel();
-    obsRefreshTask.cancel();
     cancelRetry();
 }

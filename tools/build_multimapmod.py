@@ -5,7 +5,7 @@ Features:
   * persistent, path-aware mapping registry in [pattr mmmod_maps] plus
     device-local ---mmmod_* hub/slot messaging and per-slot resolver JS
   * event-driven track reorder recovery: root live.path/live.observer watches
-    tracks/return_tracks/selected_track (no polling), and SlotStore directly
+    tracks/return_tracks (no polling), and SlotStore directly
     reasserts non-zero target ids into the zero-dropping live.remote~ filter;
     internal id 0 clears are dropped, only explicit Unmap/X clears the target
   * Envelope Follower-style styling with Live dynamic theme colours, user
@@ -1225,7 +1225,7 @@ def main() -> int:
     s_reply_id = root_alloc.take(); ids_allocated.append(s_reply_id)
     d250_id = root_alloc.take(); ids_allocated.append(d250_id)
     lp_tracks_id = root_alloc.take(); ids_allocated.append(lp_tracks_id)
-    lp_seltrack_id = root_alloc.take(); ids_allocated.append(lp_seltrack_id)
+    root_alloc.take()  # keep stable root IDs; selected-track observer removed
     d_path_id = root_alloc.take(); ids_allocated.append(d_path_id)
     obs_tracks_id = root_alloc.take(); ids_allocated.append(obs_tracks_id)
     obs_return_id = root_alloc.take(); ids_allocated.append(obs_return_id)
@@ -1278,7 +1278,6 @@ def main() -> int:
     s_reply_box = newobj(s_reply_id, f"s {S_REPLY}", [540.0, 280.0, 160.0, 20.0])
     d250_box = newobj(d250_id, "delay 250", [94.0, 312.0, 64.0, 20.0])
     lp_tracks_box = newobj(lp_tracks_id, "live.path live_set", [330.0, 360.0, 130.0, 20.0], 1, 3, ["", "", ""])
-    lp_seltrack_box = newobj(lp_seltrack_id, "live.path live_set view selected_track", [330.0, 392.0, 250.0, 20.0], 1, 3, ["", "", ""])
     d_path_box = newobj(d_path_id, "deferlow", [430.0, 330.0, 52.0, 20.0])
     obs_tracks_box = newobj(obs_tracks_id, "live.observer tracks", [500.0, 330.0, 150.0, 20.0], 2, 2, ["", ""])
     obs_return_box = newobj(obs_return_id, "live.observer return_tracks", [500.0, 362.0, 180.0, 20.0], 2, 2, ["", ""])
@@ -1294,7 +1293,6 @@ def main() -> int:
             s_reply_box,
             d250_box,
             lp_tracks_box,
-            lp_seltrack_box,
             d_path_box,
             obs_tracks_box,
             obs_return_box,
@@ -1320,8 +1318,6 @@ def main() -> int:
             line(d_path_id, 0, obs_return_id, 1),
             line(obs_tracks_id, 0, t_tracks_id, 0),
             line(obs_return_id, 0, t_tracks_id, 0),
-            # Selecting a track (e.g. while dragging it) also triggers a refresh
-            line(lp_seltrack_id, 1, t_tracks_id, 0),
             line(t_tracks_id, 0, s_tracks_id, 0),
         ]
     )
@@ -1377,7 +1373,6 @@ def main() -> int:
         ((d_path_id, 0), (obs_return_id, 1)),
         ((obs_tracks_id, 0), (t_tracks_id, 0)),
         ((obs_return_id, 0), (t_tracks_id, 0)),
-        ((lp_seltrack_id, 1), (t_tracks_id, 0)),
         ((t_tracks_id, 0), (s_tracks_id, 0)),
     ]:
         assert required in root_cords, required
@@ -1817,6 +1812,10 @@ def main() -> int:
     assert re_root_boxes[obs_return_id]["text"] == "live.observer return_tracks"
     assert re_root_boxes[t_tracks_id]["text"] == "t b"
     assert re_root_boxes[s_tracks_id]["text"] == f"s {S_TRACKS}"
+    assert not any(
+        box.get("text") == "live.path live_set view selected_track"
+        for _, box in iter_boxes(re_root["patcher"])
+    )
 
     # check top-level object ids unique in root and p Mapping/MapButton root
     top_ids = [h["box"]["id"] for h in re_root["patcher"]["boxes"]]
@@ -1968,7 +1967,7 @@ def main() -> int:
         for h in rrp["boxes"]
         if h["box"]["id"] not in panel_id_set and h["box"]["id"] != "obj-7"
     ]
-    assert len(visible_root) == 50, len(visible_root)
+    assert len(visible_root) == 49, len(visible_root)
     for i in range(len(visible_root)):
         for j in range(i + 1, len(visible_root)):
             assert not rects_overlap(visible_root[i][1], visible_root[j][1]), (
