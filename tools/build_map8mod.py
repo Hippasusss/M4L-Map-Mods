@@ -113,9 +113,11 @@ BACKGROUND_BOXES = [
     "obj-9", "obj-17", "obj-18", "obj-19", "obj-20",
     "obj-21", "obj-22", "obj-23", "obj-25",
 ]
+# Stock Map8's 2-second macro re-bang workaround; removed as legacy.
+LEGACY_DELAY_IDS = ["obj-41"]
 DELETED_ROOT_IDS = set(
     BYPASS_TEXTS + BYPASS_TOGGLES + TITLES + COLLAPSE_BOXES
-    + DEAD_INIT_MESSAGES + BACKGROUND_BOXES
+    + DEAD_INIT_MESSAGES + BACKGROUND_BOXES + LEGACY_DELAY_IDS
 )
 
 # =============================================================================
@@ -1092,7 +1094,6 @@ def main() -> int:
     ])
     root_boxes_by_id = {h["box"]["id"]: h["box"] for h in rp["boxes"]}
     assert root_boxes_by_id["obj-40"]["text"] == "live.thisdevice"
-    assert root_boxes_by_id["obj-41"]["text"] == "delay 2000"
     rp["lines"].extend([
         line(r_hub_id, 0, hub_id, 0),
         line(pre_id, 0, hub_id, 0),
@@ -1101,7 +1102,6 @@ def main() -> int:
         line(hub_id, 1, s_reply_id, 0),
         line("obj-40", 0, d250_id, 0),
         line(d250_id, 0, pr_id, 0),
-        line("obj-41", 0, pr_id, 0),
         line(lp_tracks_id, 1, d_path_id, 0),
         line(d_path_id, 0, obs_tracks_id, 1),
         line(d_path_id, 0, obs_return_id, 1),
@@ -1147,7 +1147,6 @@ def main() -> int:
         ((hub_id, 1), (s_reply_id, 0)),
         (("obj-40", 0), (d250_id, 0)),
         ((d250_id, 0), (pr_id, 0)),
-        (("obj-41", 0), (pr_id, 0)),
         ((lp_tracks_id, 1), (d_path_id, 0)),
         ((d_path_id, 0), (obs_tracks_id, 1)),
         ((d_path_id, 0), (obs_return_id, 1)),
@@ -1746,10 +1745,9 @@ def main() -> int:
     ]
     assert [b["id"] for b in live_this] == ["obj-40"], [b["id"] for b in live_this]
     root_cords_final = cord_set(rrp["lines"])
-    assert (("obj-40", 0), ("obj-41", 0)) in root_cords_final
+    assert "obj-41" not in rrp_boxes
     assert (("obj-40", 0), (d250_id, 0)) in root_cords_final
     assert ((d250_id, 0), (pr_id, 0)) in root_cords_final
-    assert (("obj-41", 0), (pr_id, 0)) in root_cords_final
 
     # all nested patch canvases black, comments readable
     nested_root = [b["patcher"] for _, b in iter_boxes(rrp) if "patcher" in b]
