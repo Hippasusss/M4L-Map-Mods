@@ -132,6 +132,13 @@ check("reorder reasserts remote id", findOut(5, function (m) { return m[1] === "
 check("reorder keeps custom label", displayLabel === "Audio | Vol", true);
 check("reorder does not re-emit observer target", findOut(0), false);
 
+// An unrelated track-list event (same id and path) should only reassert the
+// remote target; no hub rewrite or display churn.
+outbox = [];
+trackTaskTick();
+check("unchanged track event reasserts remote id", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
+check("unchanged track event skips hub rewrite", findOut(1), false);
+
 // ---------------------------------------------------------- lost target
 // Delete the mapped track. Track-list event starts a bounded 4 x 250 ms
 // retry, then clears the record and resets the UI.

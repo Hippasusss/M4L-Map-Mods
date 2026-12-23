@@ -986,21 +986,23 @@ function searchByTrackName(rec) {
     return null;
 }
 
-function resolveRecord(rec, reuseMeta) {
+function resolveRecord(rec) {
     if (!rec) return null;
     var cand = null;
 
-    // 1. Persistent id is still the same live object.
-    if (reuseMeta) {
-        cand = fastValidateRecord(rec);
-        if (cand) return cand;
-    }
-    cand = metaFromId(rec.id, reuseMeta ? rec : null);
+    // 0. Cheapest path: the persistent id is alive at the exact same path.
+    // This covers unrelated track-list changes (add/remove elsewhere) without
+    // re-reading track/device child metadata.
+    cand = fastValidateRecord(rec);
+    if (cand) return cand;
+
+    // 1. Persistent id is still the same live object (path moved).
+    cand = metaFromId(rec.id);
     if (cand && identityMatches(cand, rec)) return cand;
 
     // 2. Saved path still resolves to the same object (identity checked).
     if (rec.path) {
-        cand = metaFromPath(rec.path, reuseMeta ? rec : null);
+        cand = metaFromPath(rec.path);
         if (cand && identityMatches(cand, rec)) return cand;
     }
 
@@ -1039,10 +1041,9 @@ function resolveRecord(rec, reuseMeta) {
 
 function attemptResolve(force) {
     if (!record) return false;
-    // Only full refreshes (track-list changes / new mappings) re-read
-    // child metadata; restore validation reuses cached metadata when the
-    // parameter id and path are unchanged.
-    var res = resolveRecord(record, !force);
+    // Fast id/path validation always runs first; full child metadata is
+    // parsed only when the id is dead or the parameter path changed.
+    var res = resolveRecord(record);
     if (!res) {
         lastEmittedId = 0; // ensure a later success re-emits even with same id
         clearDisplay();
