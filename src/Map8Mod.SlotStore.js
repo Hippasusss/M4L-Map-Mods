@@ -466,6 +466,9 @@ function clearDisplay(showMap) {
 
 function onHubState(enc) {
     registryLoaded = true;
+    // The restore broadcast has arrived; no need for the deferred boot
+    // fallback query to fire later.
+    if (bootArmed) bootTask.cancel();
     if (enc === "-") {
         // The registry has no record for this slot. If a legacy observer
         // already announced a target during this load, migrate it into the
