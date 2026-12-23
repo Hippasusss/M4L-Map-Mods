@@ -874,7 +874,11 @@ def cleanup_legacy_mapbutton(mp):
     remove_patcher_boxes(mapping, {
         "obj-52", "obj-41", "obj-56", "obj-13", "obj-54", "obj-55", "obj-64",
         "obj-66", "obj-49", "obj-50", "obj-51", "obj-53", "obj-68",
+        "obj-69", "obj-27",
     })
+    # obj-69 (t b b) only fed msg 0. via its first outlet after the legacy
+    # obj-13 target was removed; wire the bang straight through.
+    mapping["lines"].append(line("obj-62", 0, "obj-65", 0))
 
     states = find_box_by_text(mp, "p changeButtonStates")["patcher"]
     # p changeButtonStates: dead bypass inlet branch, dead X-colour outlet
@@ -883,6 +887,9 @@ def cleanup_legacy_mapbutton(mp):
         "obj-11", "obj-12", "obj-14", "obj-3", "obj-21", "obj-24",
         "obj-6", "obj-10", "obj-4", "obj-18",
     })
+    top_box(states, "obj-2")["text"] = (
+        "Compare incoming text to Map: toggle Unmap visibility and Map button highlight"
+    )
 
     # Range~: remove the old Bypass / target-ID gate chain. The min/max
     # read path (obj-129 -> obj-130/133) and target value read path
@@ -1574,6 +1581,7 @@ def main() -> int:
     for dead in (
         "obj-52", "obj-41", "obj-56", "obj-13", "obj-54", "obj-55", "obj-64",
         "obj-66", "obj-49", "obj-50", "obj-51", "obj-53", "obj-68",
+        "obj-69", "obj-27",
     ):
         assert all(h["box"]["id"] != dead for h in re_pm["boxes"]), ("p Mapping dead box", dead)
     re_cbs = find_box_by_text(rmp, "p changeButtonStates")["patcher"]
@@ -1592,6 +1600,7 @@ def main() -> int:
         "obj-1", "obj-4", "obj-9", "obj-39",
     }
     final_pm_cords = cord_set(re_pm["lines"])
+    assert (("obj-62", 0), ("obj-65", 0)) in final_pm_cords
     assert sorted(c[0] for c in final_pm_cords if c[1] == ("obj-121", 1)) == sorted(
         [(remote_prepend_id, 0), ("obj-14", 0)]
     )
