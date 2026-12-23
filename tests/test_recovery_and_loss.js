@@ -106,6 +106,13 @@ check("new map hub save", findOut(1, function (m) { return m[1] === "m8modset" &
 check("new map reasserts remote id", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
 check("new map emits custom label", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
 
+// A confirming observer echo for the already-known target must not trigger
+// another remote reassert or display update.
+outbox = [];
+onObserved(400);
+onObserved(400);
+check("observer echo is deduplicated", outbox.length, 0);
+
 // ------------------------------------------------ track reorder recovery
 // Simulate Live moving "Audio" from track index 0 to track index 1 and
 // renumbering its path while keeping the persistent object id.
@@ -123,6 +130,7 @@ check("reorder resolves stored record", record !== null && record.path ===
 check("reorder updates hub", findOut(1, function (m) { return m[1] === "m8modset"; }), true);
 check("reorder reasserts remote id", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
 check("reorder keeps custom label", displayLabel === "Audio | Vol", true);
+check("reorder does not re-emit observer target", findOut(0), false);
 
 // ---------------------------------------------------------- lost target
 // Delete the mapped track. Track-list event starts a bounded 4 x 250 ms
