@@ -68,6 +68,37 @@ MACRO_NUMBOX_WIDTH = 80.0
 MACRO_NUMBOX_HEIGHT = 16.0
 MACRO_NUMBOX_GAP = 8.0
 
+# Root objects belonging to each repeated control set (edit-mode layout).
+MAP_BY_SLOT = {slot: bid for bid, slot in MAP_INSTANCES}
+CURVE_BY_SLOT = {
+    1: "obj-146", 2: "obj-83", 3: "obj-85", 4: "obj-87",
+    5: "obj-89", 6: "obj-93", 7: "obj-95", 8: "obj-97",
+}
+PCURVE_BY_SLOT = {
+    1: "obj-72", 2: "obj-82", 3: "obj-84", 4: "obj-86",
+    5: "obj-88", 6: "obj-91", 7: "obj-94", 8: "obj-96",
+}
+PLOOKS_BY_SLOT = {
+    1: "obj-56", 2: "obj-33", 3: "obj-34", 4: "obj-35",
+    5: "obj-36", 6: "obj-37", 7: "obj-38", 8: "obj-39",
+}
+LOADMESS_BY_SLOT = {
+    1: "obj-196", 2: "obj-197", 3: "obj-198", 4: "obj-199",
+    5: "obj-200", 6: "obj-201", 7: "obj-202", 8: "obj-203",
+}
+GROUP_MEMBER_MAPS = {
+    "macro": MACRO_BY_SLOT,
+    "pcurve": PCURVE_BY_SLOT,
+    "loadmess": LOADMESS_BY_SLOT,
+    "mapbutton": MAP_BY_SLOT,
+    "plooks": PLOOKS_BY_SLOT,
+    "curve": CURVE_BY_SLOT,
+}
+GROUP_MEMBER_ORDER = (
+    "macro", "pcurve", "loadmess", "mapbutton", "plooks", "curve",
+)
+GROUP_VERTICAL_GAP = 15.0
+
 # Removed from the factory Map8 layout to match the cleaned MultiMapMod UI.
 BYPASS_TEXTS = ["obj-14", "obj-32", "obj-54", "obj-55", "obj-57", "obj-58", "obj-59", "obj-60"]
 BYPASS_TOGGLES = ["obj-69", "obj-70", "obj-71", "obj-73", "obj-74", "obj-75", "obj-76", "obj-77"]
@@ -504,6 +535,12 @@ def convert_macro_dials_to_numboxes(rp):
 def apply_user_layout(rp):
     """Apply the user's saved presentation/patching layout and root geometry."""
     layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
+    # Copy boxes added by the user in Max (currently the slot-1 group panel).
+    for bid, box in layout.get("added_boxes", {}).items():
+        existing = [h["box"] for h in rp["boxes"] if h["box"].get("id") == bid]
+        assert not existing, ("layout box already exists", bid)
+        assert box.get("id") == bid
+        rp["boxes"].append({"box": copy.deepcopy(box)})
     for bid, rect in layout["presentation_rects"].items():
         box = top_box(rp, bid)
         assert "presentation_rect" in box, bid
@@ -514,6 +551,72 @@ def apply_user_layout(rp):
         box["patching_rect"] = list(rect)
     for key, value in layout["root_attrs"].items():
         rp[key] = copy.deepcopy(value)
+
+
+def replicate_control_sets(rp, alloc, allocated):
+    """Repeat the user's readable edit-mode set layout for slots 2-8.
+
+    Slot 1 and its panel obj-3 are left exactly as saved in UserLayout.json.
+    Each remaining slot gets a matching patching-only panel and the same
+    relative placement for its six root objects. Panels are stacked below
+    slot 1 with GROUP_VERTICAL_GAP between them.
+    """
+    template_panel = top_box(rp, "obj-3")
+    assert template_panel.get("maxclass") == "panel"
+    assert "presentation" not in template_panel
+    assert "presentation_rect" not in template_panel
+    assert template_panel["saved_attribute_attributes"]["bgfillcolor"]["expression"] == "themecolor.live_selection"
+    panel_rect = template_panel["patching_rect"]
+
+    relative = {}
+    sizes = {}
+    for kind in GROUP_MEMBER_ORDER:
+        box = top_box(rp, GROUP_MEMBER_MAPS[kind][1])
+        rect = box["patching_rect"]
+        relative[kind] = (rect[0] - panel_rect[0], rect[1] - panel_rect[1])
+        sizes[kind] = (rect[2], rect[3])
+
+    expected_relative = {
+        "macro": (25.716448, 16.41791),
+        "pcurve": (25.716448, 44.970149),
+        "loadmess": (111.194026, 44.970149),
+        "mapbutton": (25.716448, 77.970149),
+        "plooks": (25.716448, 106.970149),
+        "curve": (166.716448, 111.970149),
+    }
+    for kind, exp in expected_relative.items():
+        got = relative[kind]
+        assert abs(got[0] - exp[0]) <= 1e-5 and abs(got[1] - exp[1]) <= 1e-5, (kind, got, exp)
+
+    def inside(panel, rect):
+        x, y, w, h = panel
+        rx, ry, rw, rh = rect
+        eps = 1e-6
+        return (rx >= x - eps and ry >= y - eps
+                and rx + rw <= x + w + eps and ry + rh <= y + h + eps)
+
+    # Sanity-check slot 1 itself.
+    for kind in GROUP_MEMBER_ORDER:
+        bid = GROUP_MEMBER_MAPS[kind][1]
+        assert inside(panel_rect, top_box(rp, bid)["patching_rect"]), (kind, bid)
+
+    panel_ids = {1: "obj-3"}
+    pitch = panel_rect[3] + GROUP_VERTICAL_GAP
+    for slot in range(2, 9):
+        top = panel_rect[1] + (slot - 1) * pitch
+        panel_id = alloc.take()
+        allocated.append(panel_id)
+        new_panel = copy.deepcopy(template_panel)
+        new_panel["id"] = panel_id
+        new_panel["patching_rect"] = [panel_rect[0], top, panel_rect[2], panel_rect[3]]
+        rp["boxes"].append({"box": new_panel})
+        panel_ids[slot] = panel_id
+        for kind in GROUP_MEMBER_ORDER:
+            box = top_box(rp, GROUP_MEMBER_MAPS[kind][slot])
+            dx, dy = relative[kind]
+            w, h = sizes[kind]
+            box["patching_rect"] = [panel_rect[0] + dx, top + dy, w, h]
+    return panel_ids
 
 
 def recolour_root(rp):
@@ -688,9 +791,9 @@ NUMBOX_THEME_EXPRESSIONS = {
     "activetricolor2": "themecolor.live_lcd_control_fg_alt",
     "bordercolor": "themecolor.live_control_fg",
     "focusbordercolor": "themecolor.live_lcd_control_fg_alt",
-    "textcolor": "themecolor.live_control_fg",
     "tricolor2": "themecolor.live_control_fg",
 }
+CURVE_TEXT_THEME_EXPRESSION = "themecolor.live_lcd_control_fg"
 
 
 def apply_theme_dynamic_root(rp):
@@ -710,6 +813,13 @@ def apply_theme_dynamic_root(rp):
     for box in numbox_boxes:
         for attr, expression in NUMBOX_THEME_EXPRESSIONS.items():
             set_color_expression(box, attr, expression)
+        if box.get("varname", "").startswith("Curve"):
+            set_color_expression(box, "textcolor", CURVE_TEXT_THEME_EXPRESSION)
+        else:
+            # Preserve the user's latest choice: Macro numboxes use Live's
+            # default control text colour rather than an explicit override.
+            box.pop("textcolor", None)
+            box.get("saved_attribute_attributes", {}).pop("textcolor", None)
 
     rp["lines"] = [
         l for l in rp["lines"]
@@ -1004,6 +1114,7 @@ def main() -> int:
     recolour_root(rp)
     apply_theme_dynamic_root(rp)
     apply_user_layout(rp)
+    group_panel_ids = replicate_control_sets(rp, root_alloc, ids_allocated)
 
     # =====================================================================
     # MAPBUTTON: SlotStore, remote persistence/recovery, X unmap, labels
@@ -1395,11 +1506,79 @@ def main() -> int:
             assert rrp.get(key) == value, (key, rrp.get(key), value)
     for bid, rect in layout["presentation_rects"].items():
         assert top_box(rrp, bid)["presentation_rect"] == rect, (bid, top_box(rrp, bid)["presentation_rect"], rect)
+    moved_slot_members = {
+        GROUP_MEMBER_MAPS[kind][slot]
+        for slot in range(2, 9)
+        for kind in GROUP_MEMBER_ORDER
+    }
     for bid, rect in layout.get("patching_rects", {}).items():
+        if bid in moved_slot_members:
+            continue
         assert top_box(rrp, bid)["patching_rect"] == rect, (bid, top_box(rrp, bid)["patching_rect"], rect)
 
-    # noknob layout: each Macro numbox sits outside the panel, left of its
-    # Map button row (positions preserved from the user's saved layout).
+    # Edit-mode group layout: slot 1 preserved from the user's save, slots
+    # 2-8 mirrored into matching themed panels stacked beneath slot 1.
+    template_panel = top_box(rrp, "obj-3")
+    assert template_panel["maxclass"] == "panel"
+    assert "presentation" not in template_panel and "presentation_rect" not in template_panel
+    assert color_expressions(template_panel) == {"bgfillcolor": "themecolor.live_selection"}
+    panel_rect = template_panel["patching_rect"]
+    assert panel_rect == layout["patching_rects"]["obj-3"]
+    rel = {}
+    sizes = {}
+    for kind in GROUP_MEMBER_ORDER:
+        member = top_box(rrp, GROUP_MEMBER_MAPS[kind][1])
+        mrect = member["patching_rect"]
+        rel[kind] = (mrect[0] - panel_rect[0], mrect[1] - panel_rect[1])
+        sizes[kind] = (mrect[2], mrect[3])
+    pitch = panel_rect[3] + GROUP_VERTICAL_GAP
+    member_indices = {
+        h["box"]["id"]: i for i, h in enumerate(rrp["boxes"])
+    }
+    all_member_ids = [
+        GROUP_MEMBER_MAPS[kind][slot]
+        for slot in range(1, 9) for kind in GROUP_MEMBER_ORDER
+    ]
+    max_member_index = max(member_indices[bid] for bid in all_member_ids)
+    prev_panel_bottom = None
+    for slot in range(1, 9):
+        pid = group_panel_ids[slot]
+        pbox = top_box(rrp, pid)
+        expected_panel = [
+            panel_rect[0], panel_rect[1] + (slot - 1) * pitch,
+            panel_rect[2], panel_rect[3],
+        ]
+        assert pbox["maxclass"] == "panel"
+        assert "presentation" not in pbox and "presentation_rect" not in pbox
+        assert color_expressions(pbox) == {"bgfillcolor": "themecolor.live_selection"}
+        for a, b in zip(pbox["patching_rect"], expected_panel):
+            assert abs(a - b) <= 1e-6, (slot, pbox["patching_rect"], expected_panel)
+        if slot >= 2:
+            clone = copy.deepcopy(template_panel)
+            clone["id"] = pid
+            clone["patching_rect"] = expected_panel
+            assert pbox == clone, slot
+        assert member_indices[pid] > max_member_index, (slot, pid)
+        if prev_panel_bottom is not None:
+            assert expected_panel[1] >= prev_panel_bottom + GROUP_VERTICAL_GAP - 1e-6
+        prev_panel_bottom = expected_panel[1] + expected_panel[3]
+        for kind in GROUP_MEMBER_ORDER:
+            mid = GROUP_MEMBER_MAPS[kind][slot]
+            mrect = top_box(rrp, mid)["patching_rect"]
+            expected = [
+                expected_panel[0] + rel[kind][0],
+                expected_panel[1] + rel[kind][1],
+                sizes[kind][0], sizes[kind][1],
+            ]
+            for a, b in zip(mrect, expected):
+                assert abs(a - b) <= 1e-6, (slot, kind, mid, mrect, expected)
+            assert mrect[0] >= expected_panel[0] - 1e-6
+            assert mrect[1] >= expected_panel[1] - 1e-6
+            assert mrect[0] + mrect[2] <= expected_panel[0] + expected_panel[2] + 1e-6
+            assert mrect[1] + mrect[3] <= expected_panel[1] + expected_panel[3] + 1e-6
+
+    # noknob presentation layout: each Macro numbox sits outside the panel,
+    # left of its Map button row (positions preserved from the saved layout).
     panel_left = top_box(rrp, "obj-7")["presentation_rect"][0]
     for map_id, slot in MAP_INSTANCES:
         macro_id = MACRO_BY_SLOT[slot]
@@ -1423,7 +1602,12 @@ def main() -> int:
         if k.split("::")[0] in DELETED_ROOT_IDS:
             assert k not in rrp["parameters"], k
     re_root_ids = {h["box"]["id"] for h in rrp["boxes"]}
-    assert not (DELETED_ROOT_IDS & re_root_ids), sorted(DELETED_ROOT_IDS & re_root_ids)
+    leftover_deleted = set(DELETED_ROOT_IDS & re_root_ids)
+    if "obj-3" in leftover_deleted:
+        # The user replaced the stock dead obj-3 message with a new panel.
+        assert top_box(rrp, "obj-3")["maxclass"] == "panel"
+        leftover_deleted.remove("obj-3")
+    assert not leftover_deleted, sorted(leftover_deleted)
     for l in rrp["lines"]:
         pl = l["patchline"]
         assert pl["source"][0] not in DELETED_ROOT_IDS, pl
@@ -1461,7 +1645,10 @@ def main() -> int:
     for box in numboxes:
         assert_color(box["bordercolor"], WHITE_20)
         assert_color(box["focusbordercolor"], WHITE_20)
-        assert_color(box["textcolor"], WHITE_60)
+        if box.get("varname", "").startswith("Curve"):
+            assert_color(box["textcolor"], WHITE_60)
+        else:
+            assert "textcolor" not in box, box.get("id")
         assert_color(box["activetricolor"], CYAN)
         assert_color(box["activetricolor2"], CYAN)
         assert_color(box["activeslidercolor"], CYAN)
@@ -1601,7 +1788,15 @@ def main() -> int:
     assert len(numbox_ids) == 16
     assert colour_attrs_targeting(rrp, numbox_ids) == {}
     for bid in numbox_ids:
-        assert color_expressions(top_box(rrp, bid)) == NUMBOX_THEME_EXPRESSIONS, bid
+        box = top_box(rrp, bid)
+        if box.get("varname", "").startswith("Curve"):
+            expected_expr = dict(NUMBOX_THEME_EXPRESSIONS)
+            expected_expr["textcolor"] = CURVE_TEXT_THEME_EXPRESSION
+            assert color_expressions(box) == expected_expr, bid
+        else:
+            assert color_expressions(box) == NUMBOX_THEME_EXPRESSIONS, bid
+            assert "textcolor" not in box
+            assert "textcolor" not in box.get("saved_attribute_attributes", {})
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
     assert color_expressions(panel) == {"bgfillcolor": "themecolor.live_lcd_bg"}
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
