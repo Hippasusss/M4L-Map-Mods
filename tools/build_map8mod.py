@@ -109,9 +109,17 @@ COLLAPSE_BOXES = [
     "obj-6", "obj-164",
 ]
 DEAD_INIT_MESSAGES = ["obj-3", "obj-68"]
+# Legacy background-colour chain plus the duplicate live.thisdevice (obj-20).
+# The device background is set natively on the patcher via dynamic expressions.
+BACKGROUND_BOXES = [
+    "obj-9", "obj-17", "obj-18", "obj-19", "obj-20",
+    "obj-21", "obj-22", "obj-23", "obj-25",
+]
 DELETED_ROOT_IDS = set(
-    BYPASS_TEXTS + BYPASS_TOGGLES + TITLES + COLLAPSE_BOXES + DEAD_INIT_MESSAGES
+    BYPASS_TEXTS + BYPASS_TOGGLES + TITLES + COLLAPSE_BOXES
+    + DEAD_INIT_MESSAGES + BACKGROUND_BOXES
 )
+ROOT_BG_EXPRESSION = "themecolor.live_surface_bg"
 
 # =============================================================================
 # Native palette (same values as MultiMapMod)
@@ -565,7 +573,6 @@ def replicate_control_sets(rp, alloc, allocated):
     assert template_panel.get("maxclass") == "panel"
     assert "presentation" not in template_panel
     assert "presentation_rect" not in template_panel
-    assert template_panel["saved_attribute_attributes"]["bgfillcolor"]["expression"] == "themecolor.live_selection"
     panel_rect = template_panel["patching_rect"]
 
     relative = {}
@@ -656,8 +663,6 @@ def recolour_root(rp):
         set_color(box, "bordercolor", WHITE_20, old=[0.270588, 0.290196, 0.309804, 1.0])
         set_color(box, "focusbordercolor", WHITE_20, old=[0.27451, 0.294118, 0.309804, 1.0])
         set_color(box, "textcolor", WHITE_60, old=[1.0, 1.0, 1.0, 0.5])
-
-    set_msg(top_box(rp, "obj-9"), "0.137255 0.145098 0.160784 1", MSG_ROOT_BG)
 
     recolour_comments(rp)
     blacken_nested_patchers(rp)
@@ -821,14 +826,16 @@ def apply_theme_dynamic_root(rp):
             box.pop("textcolor", None)
             box.get("saved_attribute_attributes", {}).pop("textcolor", None)
 
-    rp["lines"] = [
-        l for l in rp["lines"]
-        if not (tuple(l["patchline"]["source"]) == ("obj-19", 0)
-                and tuple(l["patchline"]["destination"]) == ("obj-18", 0))
-    ]
-    cords = cord_set(rp["lines"])
-    assert (("obj-17", 0), ("obj-18", 0)) not in cords
-    rp["lines"].append(line("obj-17", 0, "obj-18", 0))
+    # Device background is a native patcher dynamic-color binding now; the
+    # legacy live.colors/route/vexpr/bgcolor chain has been removed.
+    assert "bgcolor" not in rp
+    assert not rp.get("saved_attribute_attributes")
+    rp["locked_bgcolor"] = list(ROOT_BG)
+    rp["editing_bgcolor"] = list(ROOT_BG)
+    rp["saved_attribute_attributes"] = {
+        "editing_bgcolor": {"expression": ROOT_BG_EXPRESSION},
+        "locked_bgcolor": {"expression": ROOT_BG_EXPRESSION},
+    }
 
 
 def apply_theme_dynamic_mapbutton(mp):
@@ -1521,7 +1528,6 @@ def main() -> int:
     template_panel = top_box(rrp, "obj-3")
     assert template_panel["maxclass"] == "panel"
     assert "presentation" not in template_panel and "presentation_rect" not in template_panel
-    assert color_expressions(template_panel) == {"bgfillcolor": "themecolor.live_selection"}
     panel_rect = template_panel["patching_rect"]
     assert panel_rect == layout["patching_rects"]["obj-3"]
     rel = {}
@@ -1550,7 +1556,7 @@ def main() -> int:
         ]
         assert pbox["maxclass"] == "panel"
         assert "presentation" not in pbox and "presentation_rect" not in pbox
-        assert color_expressions(pbox) == {"bgfillcolor": "themecolor.live_selection"}
+        assert color_expressions(pbox) == color_expressions(template_panel)
         for a, b in zip(pbox["patching_rect"], expected_panel):
             assert abs(a - b) <= 1e-6, (slot, pbox["patching_rect"], expected_panel)
         if slot >= 2:
@@ -1621,7 +1627,34 @@ def main() -> int:
     assert panel["rounded"] == 18 and panel["background"] == 1
     assert panel["presentation_rect"] == layout["presentation_rects"]["obj-7"]
     assert rrp["boxes"][-1]["box"]["id"] == "obj-7"
-    assert rrp_boxes["obj-9"]["text"] == MSG_ROOT_BG
+
+    # Native patcher background expressions; legacy background chain removed.
+    assert "bgcolor" not in rrp
+    assert rrp["locked_bgcolor"] == ROOT_BG
+    assert rrp["editing_bgcolor"] == ROOT_BG
+    assert rrp["saved_attribute_attributes"] == {
+        "editing_bgcolor": {"expression": ROOT_BG_EXPRESSION},
+        "locked_bgcolor": {"expression": ROOT_BG_EXPRESSION},
+    }
+    for bid in BACKGROUND_BOXES:
+        assert bid not in rrp_boxes, bid
+    assert not any(
+        (z.get("text") or "") in {
+            "bgcolor", "live.colors", "route surface_bg", "surface_bg",
+            "vexpr ($f1 * 0.35 + $f2 *0.65)", "colorize background", "R",
+        }
+        for z in rrp_boxes.values()
+    )
+    live_this = [
+        h["box"] for h in rrp["boxes"]
+        if h["box"].get("text") == "live.thisdevice"
+    ]
+    assert [b["id"] for b in live_this] == ["obj-40"], [b["id"] for b in live_this]
+    root_cords_final = cord_set(rrp["lines"])
+    assert (("obj-40", 0), ("obj-41", 0)) in root_cords_final
+    assert (("obj-40", 0), (d250_id, 0)) in root_cords_final
+    assert ((d250_id, 0), (pr_id, 0)) in root_cords_final
+    assert (("obj-41", 0), (pr_id, 0)) in root_cords_final
 
     # all nested patch canvases black, comments readable
     nested_root = [b["patcher"] for _, b in iter_boxes(rrp) if "patcher" in b]
@@ -1879,10 +1912,7 @@ def main() -> int:
             seen.add(quoted[0])
         assert DYN_YELLOW in seen and DYN_DARK in seen, (mr, seen)
 
-    # root background follows live.colors surface_bg directly
-    root_cords_final = cord_set(rrp["lines"])
-    assert (("obj-17", 0), ("obj-18", 0)) in root_cords_final
-    assert (("obj-19", 0), ("obj-18", 0)) not in root_cords_final
+
 
     # no polling added for track recovery
     assert count_poll_objects(rrp) == [], count_poll_objects(rrp)
