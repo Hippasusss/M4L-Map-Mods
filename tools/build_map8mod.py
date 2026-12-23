@@ -544,6 +544,31 @@ def apply_user_layout(rp):
     for key in layout.get("remove_root_attrs", []):
         rp.pop(key, None)
 
+    # Clear stale base cord routing, then apply the user's saved midpoints/order.
+    for ln in rp.get("lines", []):
+        pl = ln["patchline"]
+        pl.pop("midpoints", None)
+        pl.pop("order", None)
+    routing = layout.get("line_routing", {})
+    if routing:
+        lines_by_key = {}
+        for ln in rp.get("lines", []):
+            pl = ln["patchline"]
+            key = (
+                f"{pl['source'][0]}:{pl['source'][1]}->"
+                f"{pl['destination'][0]}:{pl['destination'][1]}"
+            )
+            assert key not in lines_by_key, key
+            lines_by_key[key] = pl
+        missing = sorted(set(routing) - set(lines_by_key))
+        assert not missing, missing
+        for key, attrs in routing.items():
+            pl = lines_by_key[key]
+            if "midpoints" in attrs:
+                pl["midpoints"] = copy.deepcopy(attrs["midpoints"])
+            if "order" in attrs:
+                pl["order"] = attrs["order"]
+
 
 def replicate_control_sets(rp, alloc, allocated):
     """Create the seven extra patching-only group panels.
@@ -1670,6 +1695,30 @@ def main() -> int:
         assert top_box(rrp, bid)["presentation_rect"] == rect, (bid, top_box(rrp, bid)["presentation_rect"], rect)
     for bid, rect in layout.get("patching_rects", {}).items():
         assert top_box(rrp, bid)["patching_rect"] == rect, (bid, top_box(rrp, bid)["patching_rect"], rect)
+
+    # Saved patch-cord routing/order from the latest user save survived.
+    re_root_lines = {}
+    for l in rrp["lines"]:
+        pl = l["patchline"]
+        key = (
+            f"{pl['source'][0]}:{pl['source'][1]}->"
+            f"{pl['destination'][0]}:{pl['destination'][1]}"
+        )
+        re_root_lines[key] = pl
+    routing = layout.get("line_routing", {})
+    for key, attrs in routing.items():
+        pl = re_root_lines[key]
+        if "midpoints" in attrs:
+            assert pl.get("midpoints") == attrs["midpoints"], (key, "midpoints")
+        else:
+            assert "midpoints" not in pl, (key, "stale midpoints")
+        if "order" in attrs:
+            assert pl.get("order") == attrs["order"], (key, "order")
+        else:
+            assert "order" not in pl, (key, "stale order")
+    for key, pl in re_root_lines.items():
+        if key not in routing:
+            assert "midpoints" not in pl and "order" not in pl, (key, "stale routing")
 
     # Edit-mode group layout follows the user's saved 4x2 grid.
     template_panel = top_box(rrp, "obj-3")
