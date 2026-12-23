@@ -32,6 +32,7 @@ HUB_JS_PATH = SRC / "Map8Mod.MappingHub.js"
 SLOT_JS_PATH = SRC / "Map8Mod.SlotStore.js"
 FMT_JS_PATH = SRC / "stringFormat.js"
 UNMAP_SVG_PATH = ROOT / "base" / "multimap-unmap.svg"
+MAX_LAYOUT_PATH = ROOT / "base" / "UserLayout.json"
 
 BASE_ENTRY = "Map8_macronames.amxd"
 MB_ENTRY = "M4L.MapButtonMultiSingle.maxpat"
@@ -425,6 +426,17 @@ def _id_taker(patcher):
         return v
 
     return take
+
+
+def apply_user_layout(rp):
+    """Apply the user's saved presentation layout and root geometry."""
+    layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
+    for bid, rect in layout["presentation_rects"].items():
+        box = top_box(rp, bid)
+        assert "presentation_rect" in box, bid
+        box["presentation_rect"] = list(rect)
+    for key, value in layout["root_attrs"].items():
+        rp[key] = copy.deepcopy(value)
 
 
 def recolour_root(rp):
@@ -921,9 +933,10 @@ def main() -> int:
     for bid, n in MAP_INSTANCES:
         assert any(c[1] == (bid, 4) for c in root_cords), bid
 
-    # root recolour + dynamic theme
+    # root recolour + dynamic theme, then the user's saved layout
     recolour_root(rp)
     apply_theme_dynamic_root(rp)
+    apply_user_layout(rp)
 
     # =====================================================================
     # MAPBUTTON: SlotStore, remote persistence/recovery, X unmap, labels
@@ -1305,7 +1318,16 @@ def main() -> int:
     # Layout / palette checks
     # ---------------------------------------------------------------------
     assert "bgcolor" not in rrp
-    assert rrp["devicewidth"] == 472.0 and rrp["openrect"] == [0.0, 0.0, 472.0, 169.0]
+    layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
+    for key, value in layout["root_attrs"].items():
+        if isinstance(value, list):
+            assert rrp.get(key) == value, (key, rrp.get(key), value)
+        elif isinstance(value, (int, float)):
+            assert abs(rrp.get(key) - value) <= 1e-9, (key, rrp.get(key), value)
+        else:
+            assert rrp.get(key) == value, (key, rrp.get(key), value)
+    for bid, rect in layout["presentation_rects"].items():
+        assert top_box(rrp, bid)["presentation_rect"] == rect, (bid, top_box(rrp, bid)["presentation_rect"], rect)
     assert rrp["parameters"] == expected_parameters
     assert len(rrp["parameters"]) == 48
     for k in list(old_parameters):
@@ -1324,7 +1346,7 @@ def main() -> int:
     assert_color(panel["bordercolor"], CLEAR)
     assert panel["saved_attribute_attributes"]["bgfillcolor"]["expression"] == "themecolor.live_lcd_bg"
     assert panel["rounded"] == 18 and panel["background"] == 1
-    assert panel["presentation_rect"] == [215.0, 4.0, 252.0, 163.0]
+    assert panel["presentation_rect"] == layout["presentation_rects"]["obj-7"]
     assert rrp["boxes"][-1]["box"]["id"] == "obj-7"
     assert rrp_boxes["obj-9"]["text"] == MSG_ROOT_BG
 
