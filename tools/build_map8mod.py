@@ -559,6 +559,8 @@ def apply_user_layout(rp):
         box["patching_rect"] = list(rect)
     for key, value in layout["root_attrs"].items():
         rp[key] = copy.deepcopy(value)
+    for key in layout.get("remove_root_attrs", []):
+        rp.pop(key, None)
 
 
 def replicate_control_sets(rp, alloc, allocated):
@@ -826,16 +828,9 @@ def apply_theme_dynamic_root(rp):
             box.pop("textcolor", None)
             box.get("saved_attribute_attributes", {}).pop("textcolor", None)
 
-    # Device background is a native patcher dynamic-color binding now; the
-    # legacy live.colors/route/vexpr/bgcolor chain has been removed.
-    assert "bgcolor" not in rp
-    assert not rp.get("saved_attribute_attributes")
-    rp["locked_bgcolor"] = list(ROOT_BG)
-    rp["editing_bgcolor"] = list(ROOT_BG)
-    rp["saved_attribute_attributes"] = {
-        "editing_bgcolor": {"expression": ROOT_BG_EXPRESSION},
-        "locked_bgcolor": {"expression": ROOT_BG_EXPRESSION},
-    }
+    # Root background attributes are copied from the user's saved layout in
+    # apply_user_layout(); the legacy live.colors/route/vexpr/bgcolor chain
+    # has been removed.
 
 
 def apply_theme_dynamic_mapbutton(mp):
@@ -1511,6 +1506,8 @@ def main() -> int:
             assert abs(rrp.get(key) - value) <= 1e-9, (key, rrp.get(key), value)
         else:
             assert rrp.get(key) == value, (key, rrp.get(key), value)
+    for key in layout.get("remove_root_attrs", []):
+        assert key not in rrp, key
     for bid, rect in layout["presentation_rects"].items():
         assert top_box(rrp, bid)["presentation_rect"] == rect, (bid, top_box(rrp, bid)["presentation_rect"], rect)
     moved_slot_members = {
@@ -1628,14 +1625,12 @@ def main() -> int:
     assert panel["presentation_rect"] == layout["presentation_rects"]["obj-7"]
     assert rrp["boxes"][-1]["box"]["id"] == "obj-7"
 
-    # Native patcher background expressions; legacy background chain removed.
+    # Root background state follows the user's latest save; legacy background
+    # chain remains removed.
     assert "bgcolor" not in rrp
-    assert rrp["locked_bgcolor"] == ROOT_BG
-    assert rrp["editing_bgcolor"] == ROOT_BG
-    assert rrp["saved_attribute_attributes"] == {
-        "editing_bgcolor": {"expression": ROOT_BG_EXPRESSION},
-        "locked_bgcolor": {"expression": ROOT_BG_EXPRESSION},
-    }
+    assert "locked_bgcolor" not in rrp
+    assert rrp["editing_bgcolor"] == layout["root_attrs"]["editing_bgcolor"]
+    assert rrp["saved_attribute_attributes"] == layout["root_attrs"]["saved_attribute_attributes"]
     for bid in BACKGROUND_BOXES:
         assert bid not in rrp_boxes, bid
     assert not any(
