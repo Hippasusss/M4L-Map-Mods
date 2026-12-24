@@ -10,6 +10,18 @@ Both devices fix Ableton's stock mapping problems: mappings survive track
 reordering, keep controlling the right parameters, and relabel correctly.
 Mappings whose target is deleted clear themselves cleanly.
 
+## MultiMapMod
+
+<p align="center">
+  <img src="devices/multimapmod/assets/MultimapMod.png" alt="MultiMapMod" width="602">
+</p>
+
+## Map8Mod
+
+<p align="center">
+  <img src="devices/map8mod/assets/Map8Mod.png" alt="Map8Mod" width="634">
+</p>
+
 ## Download
 
 Grab the latest packaged release from the repository's **Releases** page. Each
@@ -46,7 +58,7 @@ Effect > Control Devices** in Live's browser.
 
 ```text
 devices/multimapmod/   MultiMapMod base patcher, layout, docs, image
-devices/map8mod/       Map8Mod base patcher, layout, docs
+devices/map8mod/       Map8Mod base patcher, layout, docs, image
 shared/src/            Shared slot resolver, hub, and string formatter JS
 shared/base/           Shared MapButton layout/routing and unmap SVG
 shared/tests/          Shared JavaScriptCore test suites

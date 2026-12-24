@@ -1,5 +1,9 @@
 # Map8Mod
 
+<p align="center">
+  <img src="assets/Map8Mod.png" alt="Map8Mod" width="634">
+</p>
+
 Map8Mod is an improved version of Ableton Live's Map8 device.
 
 The standard Map8 is buggy when you move or reorder tracks. Mappings can get lost, stop responding, or show the wrong names. Map8Mod fixes that: you can reorder your tracks and your mappings keep working and stay correctly labelled. If you delete a mapped track, the slot clears itself instead of getting stuck.
