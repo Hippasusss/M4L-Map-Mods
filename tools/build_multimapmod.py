@@ -1412,7 +1412,7 @@ def main() -> int:
     remote_prepend_id = bp_alloc.take(); ids_allocated.append(remote_prepend_id)
 
     pm_inlet = inlet_box(pm_inlet_id, [1130.0, 23.0, 18.0, 18.0])
-    js_box = newobj(js_id, f"js {SLOT_NAME}", [920.0, 176.0, 280.0, 20.0], 7, 6, ["", "", "", "", "", ""])
+    js_box = newobj(js_id, f"js {SLOT_NAME}", [920.0, 176.0, 280.0, 20.0], 8, 7, ["", "", "", "", "", "", ""])
     r_reply_box = newobj(r_reply_id, f"r {S_REPLY}", [920.0, 108.0, 150.0, 20.0])
     s_hub_box = newobj(s_hub_id, f"s {S_HUB}", [920.0, 142.0, 130.0, 20.0])
     tb_unmap_box = newobj(tb_unmap_id, "t b", [920.0, 74.0, 32.0, 20.0], 1, 1, ["bang"])
@@ -1493,6 +1493,8 @@ def main() -> int:
             line(r_reply_id, 0, js_id, 4),
             line(pm_inlet_id, 0, js_id, 5),
             line(r_tracks_id, 0, js_id, 6),
+            # Map button arm state (int 1/0) and mutual-exclusion disarm.
+            line("obj-20", 0, js_id, 7),
             line(js_id, 1, s_hub_id, 0),
             line(js_id, 0, "obj-18", 1),
             # Direct non-zero id reassert for live.remote~ (track reorder
@@ -1505,6 +1507,8 @@ def main() -> int:
             line(js_id, 2, "obj-15", 0),
             line(js_id, 4, "obj-9", 0),
             line(js_id, 3, "obj-8", 1),
+            # Disarm this slot's Map live.text; obj-4 is p Mapping outlet 1.
+            line(js_id, 6, "obj-4", 0),
         ]
     )
 
@@ -1512,6 +1516,8 @@ def main() -> int:
     for required in [
         ((pm_inlet_id, 0), (js_id, 5)),
         ((r_tracks_id, 0), (js_id, 6)),
+        (("obj-20", 0), (js_id, 7)),
+        ((js_id, 6), ("obj-4", 0)),
         ((r_reply_id, 0), (js_id, 4)),
         (("obj-57", 0), (js_id, 2)),
         (("obj-18", 0), (js_id, 1)),
@@ -1709,12 +1715,12 @@ def main() -> int:
     cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id)
     apply_mapbutton_layout(mp, MB_LAYOUT_ALIASES)
 
-    assert js_box["box"]["numinlets"] == 7
-    assert js_box["box"]["numoutlets"] == 6
+    assert js_box["box"]["numinlets"] == 8
+    assert js_box["box"]["numoutlets"] == 7
     js_inlets = sorted(c[1][1] for c in pm_cords if c[1][0] == js_id)
-    assert js_inlets == [0, 1, 2, 3, 4, 5, 6], js_inlets
+    assert js_inlets == [0, 1, 2, 3, 4, 5, 6, 7], js_inlets
     js_outlets = sorted(c[0][1] for c in pm_cords if c[0][0] == js_id)
-    assert js_outlets == [0, 1, 2, 3, 4, 5], js_outlets
+    assert js_outlets == [0, 1, 2, 3, 4, 5, 6], js_outlets
     assert ((js_id, 5), ("obj-40", 0)) not in pm_cords
     assert pm_boxes_by_id["obj-40"]["text"] == "t b l"
 

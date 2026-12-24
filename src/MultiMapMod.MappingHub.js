@@ -21,6 +21,7 @@ function list() {
 function mmmodquery(slot) { sendSlot(String(slot)); }
 function mmmodset(slot, enc) { setSlot(String(slot), String(enc)); }
 function mmmodclear(slot) { clearSlot(String(slot)); }
+function mmmodarm(slot) { broadcastArm(String(slot)); }
 
 function anything() {
     var a = arrayfromargs(arguments);
@@ -42,6 +43,8 @@ function anything() {
         clearSlot(String(a[0]));
     } else if ((cmd === "mmmodquery" || cmd === "query") && a.length >= 1) {
         sendSlot(String(a[0]));
+    } else if ((cmd === "mmmodarm" || cmd === "arm") && a.length >= 1) {
+        broadcastArm(String(a[0]));
     } else if (cmd === "queryall") {
         broadcastAll();
     }
@@ -78,6 +81,10 @@ function sendSlot(slot) {
 
 function broadcastAll() {
     for (var i = 1; i <= 8; i++) sendSlot(String(i));
+}
+
+function broadcastArm(slot) {
+    outlet(1, "slotarm", String(slot));
 }
 
 function save() {
