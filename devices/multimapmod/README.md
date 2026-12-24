@@ -1,7 +1,7 @@
 # MultiMapMod
 
 <p align="center">
-  <img src="assets/MultimapMod.png?v=2" alt="MultiMapMod" width="634" height="376">
+  <img src="assets/MultimapMod.png?v=3" alt="MultiMapMod" width="636" height="380">
 </p>
 
 MultiMapMod is an improved version of Ableton Live's MultiMap device.
