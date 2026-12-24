@@ -572,8 +572,6 @@ def apply_theme_dynamic_mapbutton(mp):
             set_color_expression(box, attr, expression)
 
     apply_exprs("obj-19", {
-        "bgcolor": "themecolor.live_control_text_bg",
-        "bgoncolor": "themecolor.live_control_text_bg",
         "textcolor": "themecolor.live_lcd_control_fg",
         "activetextcolor": "themecolor.live_lcd_control_fg",
         "activetextoncolor": "themecolor.live_lcd_bg",
@@ -581,6 +579,10 @@ def apply_theme_dynamic_mapbutton(mp):
         "bordercolor": "themecolor.live_lcd_control_fg",
         "focusbordercolor": "themecolor.live_lcd_control_fg",
     })
+    map_btn_box = top_box(mp, "obj-19")
+    for attr in ("bgcolor", "bgoncolor"):
+        map_btn_box[attr] = list(CLEAR)
+        map_btn_box.get("saved_attribute_attributes", {}).pop(attr, None)
     apply_exprs("obj-15", {
         "lcdcolor": "themecolor.live_lcd_control_fg",
         "textcolor": "themecolor.live_lcd_control_fg",
@@ -604,7 +606,7 @@ def apply_theme_dynamic_mapbutton(mp):
 
     dyn("p color", "obj-9", f'activebgoncolor {DYN_DARK}')
     dyn("p color", "obj-2", f'activebgoncolor {DYN_YELLOW}')
-    dyn("p Mapping", "obj-60", f'activebgcolor {DYN_TEXT_BG}')
+    dyn("p Mapping", "obj-60", "activebgcolor 0. 0. 0. 0.")
     dyn("p Mapping", "obj-59", f'activebgcolor {DYN_YELLOW}')
     dyn("p Mapping", "obj-43", f'activetextcolor {DYN_DARK}')
     dyn("p Mapping", "obj-42", f'activetextcolor {DYN_YELLOW}')
@@ -1812,8 +1814,6 @@ def main() -> int:
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
 
     map_expr_expected = {
-        "bgcolor": "themecolor.live_control_text_bg",
-        "bgoncolor": "themecolor.live_control_text_bg",
         "textcolor": "themecolor.live_lcd_control_fg",
         "activetextcolor": "themecolor.live_lcd_control_fg",
         "activetextoncolor": "themecolor.live_lcd_bg",
@@ -1826,7 +1826,7 @@ def main() -> int:
     assert "activebgcolor" not in color_expressions(top_box(rmp, "obj-19"))
 
     pm_state = find_box_by_text(rmp, "p Mapping")["patcher"]
-    assert top_box(pm_state, "obj-60")["text"] == f"activebgcolor {DYN_TEXT_BG}"
+    assert top_box(pm_state, "obj-60")["text"] == "activebgcolor 0. 0. 0. 0."
     assert top_box(pm_state, "obj-59")["text"] == f"activebgcolor {DYN_YELLOW}"
     assert top_box(pm_state, "obj-42")["text"] == f"activetextcolor {DYN_YELLOW}"
     assert top_box(pm_state, "obj-43")["text"] == f"activetextcolor {DYN_DARK}"
@@ -1844,7 +1844,7 @@ def main() -> int:
     assert (("obj-29", 3), ("obj-19", 0)) in mb_cords
     pm_state_msgs = all_message_texts(pm_state)
     assert pm_state_msgs.count(f"activebgcolor {DYN_YELLOW}") == 1
-    assert pm_state_msgs.count(f"activebgcolor {DYN_TEXT_BG}") == 1
+    assert pm_state_msgs.count("activebgcolor 0. 0. 0. 0.") == 1
     x_expr_expected = {
         "lcdcolor": "themecolor.live_lcd_control_fg",
         "textcolor": "themecolor.live_lcd_control_fg",
