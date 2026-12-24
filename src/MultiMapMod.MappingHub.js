@@ -55,9 +55,6 @@ function loadState(raw) {
         var data = JSON.parse(decodeURIComponent(s.substring(PREFIX.length)));
         if (data && typeof data === "object") {
             slots = data;
-            var count = 0;
-            for (var k in slots) if (slots.hasOwnProperty(k)) count++;
-            post("MMOD hub loaded " + count + " mappings (len=" + s.length + ")\n");
             broadcastAll();
         }
     } catch (e) {
@@ -91,7 +88,6 @@ function save() {
         post("MultiMapMod hub: could not serialize mapping state: " + e + "\n");
         return;
     }
-    post("MMOD hub save len=" + encoded.length + "\n");
     outlet(0, encoded);
 }
 
@@ -100,7 +96,6 @@ function setSlot(slot, enc) {
         var rec = JSON.parse(decodeURIComponent(enc));
         if (!rec || typeof rec !== "object") return;
         slots[slot] = rec;
-        post("MMOD hub set slot=" + slot + " id=" + rec.id + "\n");
         save();
     } catch (e) {
         post("MultiMapMod hub: bad slot record for slot " + slot + ": " + e + "\n");
@@ -110,7 +105,6 @@ function setSlot(slot, enc) {
 function clearSlot(slot) {
     if (slots[slot]) {
         delete slots[slot];
-        post("MMOD hub clear slot=" + slot + "\n");
         save();
     }
 }
