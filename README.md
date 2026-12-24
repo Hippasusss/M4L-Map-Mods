@@ -1,11 +1,9 @@
 # M4L Map Mods
 
-<table>
-  <tr>
-    <td align="center"><img src="devices/multimapmod/assets/MultimapMod.png" alt="MultiMapMod" width="300"></td>
-    <td align="center"><img src="devices/map8mod/assets/Map8Mod.png" alt="Map8Mod" width="300"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="devices/multimapmod/assets/MultimapMod.png" alt="MultiMapMod" width="300">
+  <img src="devices/map8mod/assets/Map8Mod.png" alt="Map8Mod" width="300">
+</p>
 
 Improved Max for Live mapping devices for Ableton Live, sharing one tested
 mapping resolver and build pipeline:
