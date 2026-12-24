@@ -575,6 +575,7 @@ def apply_theme_dynamic_mapbutton(mp):
         "bgcolor": "themecolor.live_control_text_bg",
         "bgoncolor": "themecolor.live_control_text_bg",
         "textcolor": "themecolor.live_lcd_control_fg",
+        "activetextcolor": "themecolor.live_lcd_control_fg",
         "activetextoncolor": "themecolor.live_lcd_bg",
         "activebgoncolor": "themecolor.live_lcd_control_fg",
         "bordercolor": "themecolor.live_lcd_control_fg",
@@ -1814,6 +1815,7 @@ def main() -> int:
         "bgcolor": "themecolor.live_control_text_bg",
         "bgoncolor": "themecolor.live_control_text_bg",
         "textcolor": "themecolor.live_lcd_control_fg",
+        "activetextcolor": "themecolor.live_lcd_control_fg",
         "activetextoncolor": "themecolor.live_lcd_bg",
         "activebgoncolor": "themecolor.live_lcd_control_fg",
         "bordercolor": "themecolor.live_lcd_control_fg",
@@ -1822,7 +1824,6 @@ def main() -> int:
     assert colour_attrs_targeting(rmp, ["obj-19"]) == {}
     assert color_expressions(top_box(rmp, "obj-19")) == map_expr_expected
     assert "activebgcolor" not in color_expressions(top_box(rmp, "obj-19"))
-    assert "activetextcolor" not in color_expressions(top_box(rmp, "obj-19"))
 
     pm_state = find_box_by_text(rmp, "p Mapping")["patcher"]
     assert top_box(pm_state, "obj-60")["text"] == f"activebgcolor {DYN_TEXT_BG}"
