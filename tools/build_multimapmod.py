@@ -125,7 +125,6 @@ ROOT_DELETE_IDS = set(
 )
 
 NUMBOX_THEME_EXPRESSIONS = {
-    "activebgcolor": "themecolor.live_control_text_bg",
     "activeslidercolor": "themecolor.live_control_fg",
     "activetricolor": "themecolor.live_control_fg",
     "activetricolor2": "themecolor.live_control_fg",
@@ -603,6 +602,8 @@ def apply_theme_dynamic_root(rp):
     ]
     assert len(curve_boxes) == 8, len(curve_boxes)
     for box in curve_boxes:
+        box["activebgcolor"] = list(CLEAR)
+        box.get("saved_attribute_attributes", {}).pop("activebgcolor", None)
         for attr, expression in NUMBOX_THEME_EXPRESSIONS.items():
             set_color_expression(box, attr, expression)
     dial = top_box(rp, "obj-4")

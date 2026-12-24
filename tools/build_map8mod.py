@@ -524,7 +524,6 @@ def recolour_mapbutton(mp):
 
 
 NUMBOX_THEME_EXPRESSIONS = {
-    "activebgcolor": "themecolor.live_control_text_bg",
     "activeslidercolor": "themecolor.live_control_fg",
     "activetricolor": "themecolor.live_control_fg",
     "activetricolor2": "themecolor.live_control_fg",
@@ -550,6 +549,8 @@ def apply_theme_dynamic_root(rp):
         h["box"].get("maxclass") == "live.dial" for h in rp["boxes"]
     )
     for box in numbox_boxes:
+        box["activebgcolor"] = list(CLEAR)
+        box.get("saved_attribute_attributes", {}).pop("activebgcolor", None)
         for attr, expression in NUMBOX_THEME_EXPRESSIONS.items():
             set_color_expression(box, attr, expression)
 
