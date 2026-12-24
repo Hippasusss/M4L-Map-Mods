@@ -466,12 +466,12 @@ def recolour_mapbutton(mp):
     assert map_btn["maxclass"] == "live.text" and map_btn.get("text") == "Map"
     set_color(map_btn, "activebgcolor", CLEAR, old=[0.28, 0.84, 1.0, 0.0])
     set_color(map_btn, "activebgoncolor", YELLOW, old=[0.28, 0.84, 1.0, 1.0])
-    set_color(map_btn, "activetextcolor", WHITE_60, old=[1.0, 1.0, 1.0, 0.5])
+    set_color(map_btn, "activetextcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
     set_color(map_btn, "bgcolor", CLEAR, old=[0.27, 0.29, 0.31, 1.0])
     set_color(map_btn, "bgoncolor", CLEAR, old=[0.27, 0.29, 0.31, 1.0])
     set_color(map_btn, "bordercolor", YELLOW, old=[0.27, 0.29, 0.31, 1.0])
     set_color(map_btn, "focusbordercolor", YELLOW, old=[1.0, 1.0, 1.0, 0.2])
-    set_color(map_btn, "textcolor", WHITE_60, old=[1.0, 1.0, 1.0, 0.5])
+    set_color(map_btn, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
     map_btn["activetextoncolor"] = list(DARK_TEXT)
 
     for bid in ("obj-20", "obj-26"):
@@ -574,7 +574,7 @@ def apply_theme_dynamic_mapbutton(mp):
     apply_exprs("obj-19", {
         "bgcolor": "themecolor.live_control_text_bg",
         "bgoncolor": "themecolor.live_control_text_bg",
-        "textcolor": "themecolor.live_control_fg",
+        "textcolor": "themecolor.live_lcd_control_fg",
         "activetextoncolor": "themecolor.live_lcd_bg",
         "activebgoncolor": "themecolor.live_lcd_control_fg",
         "bordercolor": "themecolor.live_lcd_control_fg",
@@ -606,7 +606,7 @@ def apply_theme_dynamic_mapbutton(mp):
     dyn("p Mapping", "obj-60", f'activebgcolor {DYN_TEXT_BG}')
     dyn("p Mapping", "obj-59", f'activebgcolor {DYN_YELLOW}')
     dyn("p Mapping", "obj-43", f'activetextcolor {DYN_DARK}')
-    dyn("p Mapping", "obj-42", f'activetextcolor {DYN_TEXT}')
+    dyn("p Mapping", "obj-42", f'activetextcolor {DYN_YELLOW}')
 
 
 def cleanup_legacy_mapbutton(mp):
@@ -1702,7 +1702,7 @@ def main() -> int:
         ("activebgcolor", CLEAR), ("activebgoncolor", YELLOW),
         ("bgcolor", CLEAR), ("bgoncolor", CLEAR),
         ("bordercolor", YELLOW), ("focusbordercolor", YELLOW),
-        ("textcolor", WHITE_60), ("activetextcolor", WHITE_60),
+        ("textcolor", YELLOW), ("activetextcolor", YELLOW),
         ("activetextoncolor", DARK_TEXT),
     ):
         assert_color(re_map[key], value)
@@ -1813,7 +1813,7 @@ def main() -> int:
     map_expr_expected = {
         "bgcolor": "themecolor.live_control_text_bg",
         "bgoncolor": "themecolor.live_control_text_bg",
-        "textcolor": "themecolor.live_control_fg",
+        "textcolor": "themecolor.live_lcd_control_fg",
         "activetextoncolor": "themecolor.live_lcd_bg",
         "activebgoncolor": "themecolor.live_lcd_control_fg",
         "bordercolor": "themecolor.live_lcd_control_fg",
@@ -1827,7 +1827,7 @@ def main() -> int:
     pm_state = find_box_by_text(rmp, "p Mapping")["patcher"]
     assert top_box(pm_state, "obj-60")["text"] == f"activebgcolor {DYN_TEXT_BG}"
     assert top_box(pm_state, "obj-59")["text"] == f"activebgcolor {DYN_YELLOW}"
-    assert top_box(pm_state, "obj-42")["text"] == f"activetextcolor {DYN_TEXT}"
+    assert top_box(pm_state, "obj-42")["text"] == f"activetextcolor {DYN_YELLOW}"
     assert top_box(pm_state, "obj-43")["text"] == f"activetextcolor {DYN_DARK}"
     pm_state_cords = cord_set(pm_state["lines"])
     assert (("obj-15", 0), ("obj-21", 0)) in pm_state_cords
