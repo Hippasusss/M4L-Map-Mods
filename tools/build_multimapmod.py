@@ -125,15 +125,15 @@ ROOT_DELETE_IDS = set(
 )
 
 NUMBOX_THEME_EXPRESSIONS = {
-    "activebgcolor": "themecolor.live_lcd_bg",
-    "activeslidercolor": "themecolor.live_lcd_control_fg",
-    "activetricolor": "themecolor.live_lcd_control_fg",
-    "activetricolor2": "themecolor.live_lcd_control_fg",
-    "bordercolor": "themecolor.live_lcd_control_fg",
-    "focusbordercolor": "themecolor.live_lcd_control_fg",
-    "tricolor2": "themecolor.live_lcd_control_fg",
+    "activebgcolor": "themecolor.live_control_text_bg",
+    "activeslidercolor": "themecolor.live_control_fg",
+    "activetricolor": "themecolor.live_control_fg",
+    "activetricolor2": "themecolor.live_control_fg",
+    "bordercolor": "themecolor.live_control_fg",
+    "focusbordercolor": "themecolor.live_control_fg",
+    "textcolor": "themecolor.live_control_fg",
+    "tricolor2": "themecolor.live_control_fg",
 }
-CURVE_TEXT_THEME_EXPRESSION = "themecolor.live_lcd_control_fg"
 DIAL_THEME_EXPRESSIONS = {
     "textcolor": "themecolor.live_control_fg",
     "activedialcolor": "themecolor.live_lcd_control_fg_alt",
@@ -605,7 +605,6 @@ def apply_theme_dynamic_root(rp):
     for box in curve_boxes:
         for attr, expression in NUMBOX_THEME_EXPRESSIONS.items():
             set_color_expression(box, attr, expression)
-        set_color_expression(box, "textcolor", CURVE_TEXT_THEME_EXPRESSION)
     dial = top_box(rp, "obj-4")
     assert dial["maxclass"] == "live.dial" and dial.get("varname") == "Input"
     for attr, expression in DIAL_THEME_EXPRESSIONS.items():
@@ -1826,9 +1825,7 @@ def main() -> int:
     assert len(curves) == 8
     assert colour_attrs_targeting(rrp, curves) == {}
     for bid in curves:
-        expected = dict(NUMBOX_THEME_EXPRESSIONS)
-        expected["textcolor"] = CURVE_TEXT_THEME_EXPRESSION
-        assert color_expressions(top_box(rrp, bid)) == expected, bid
+        assert color_expressions(top_box(rrp, bid)) == NUMBOX_THEME_EXPRESSIONS, bid
     assert colour_attrs_targeting(rrp, ["obj-4"]) == {}
     assert color_expressions(top_box(rrp, "obj-4")) == DIAL_THEME_EXPRESSIONS
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}

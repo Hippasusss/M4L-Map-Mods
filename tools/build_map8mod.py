@@ -523,17 +523,7 @@ def recolour_mapbutton(mp):
     assert patcher_stats(mp) == stats_before
 
 
-LCD_NUMBOX_THEME_EXPRESSIONS = {
-    "activebgcolor": "themecolor.live_lcd_bg",
-    "activeslidercolor": "themecolor.live_control_fg",
-    "activetricolor": "themecolor.live_control_fg",
-    "activetricolor2": "themecolor.live_control_fg",
-    "bordercolor": "themecolor.live_control_fg",
-    "focusbordercolor": "themecolor.live_control_fg",
-    "textcolor": "themecolor.live_lcd_control_fg",
-    "tricolor2": "themecolor.live_control_fg",
-}
-MACRO_NUMBOX_THEME_EXPRESSIONS = {
+NUMBOX_THEME_EXPRESSIONS = {
     "activebgcolor": "themecolor.live_control_text_bg",
     "activeslidercolor": "themecolor.live_control_fg",
     "activetricolor": "themecolor.live_control_fg",
@@ -560,12 +550,7 @@ def apply_theme_dynamic_root(rp):
         h["box"].get("maxclass") == "live.dial" for h in rp["boxes"]
     )
     for box in numbox_boxes:
-        is_curve = box.get("varname", "").startswith("Curve")
-        expressions = (
-            LCD_NUMBOX_THEME_EXPRESSIONS if is_curve
-            else MACRO_NUMBOX_THEME_EXPRESSIONS
-        )
-        for attr, expression in expressions.items():
+        for attr, expression in NUMBOX_THEME_EXPRESSIONS.items():
             set_color_expression(box, attr, expression)
 
     # Root background attributes are copied from the user's saved layout in
@@ -1818,12 +1803,7 @@ def main() -> int:
     assert colour_attrs_targeting(rrp, numbox_ids) == {}
     for bid in numbox_ids:
         box = top_box(rrp, bid)
-        expected_expr = (
-            LCD_NUMBOX_THEME_EXPRESSIONS
-            if box.get("varname", "").startswith("Curve")
-            else MACRO_NUMBOX_THEME_EXPRESSIONS
-        )
-        assert color_expressions(box) == expected_expr, bid
+        assert color_expressions(box) == NUMBOX_THEME_EXPRESSIONS, bid
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
     assert color_expressions(panel) == {"bgfillcolor": "themecolor.live_lcd_bg"}
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
