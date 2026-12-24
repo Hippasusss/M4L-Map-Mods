@@ -264,6 +264,12 @@ function handleRawText(a) {
     var raw = a && a.length ? a.join(" ") : "";
     if (raw.indexOf("text ") === 0) raw = raw.substring(5);
     if (raw === "Map") {
+        if (record && fastValidateRecord(record)) {
+            lastObservedId = Number(record.id);
+            applyDisplay(record, true);
+            reassertRemote(record.id);
+            return;
+        }
         clearDisplay();
         return;
     }
@@ -676,6 +682,15 @@ function onObserved(n) {
     // Do not discard the stored record; try to re-resolve it.
     lastObservedId = 0;
     if (record) {
+        // A delayed id 0 from a previous clear can land after a fresh map.
+        // If the current target is still valid, keep it mapped and refresh
+        // its display/remote binding instead of dropping back to Map.
+        if (fastValidateRecord(record)) {
+            lastObservedId = Number(record.id);
+            applyDisplay(record, true);
+            reassertRemote(record.id);
+            return;
+        }
         lastEmittedId = 0;
         clearDisplay(); // let the raw "text Map" clear the UI while retrying
         // Keep an already-short track-loss retry window; otherwise use the

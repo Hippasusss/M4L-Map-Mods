@@ -121,6 +121,18 @@ onObserved(400);
 onObserved(400);
 check("observer echo is deduplicated", outbox.length, 0);
 
+// Delayed clear messages from a previous mapping must not darken a fresh map.
+outbox = [];
+onObserved(0);
+check("stale id 0 keeps valid mapping", record && record.id === 400, true);
+check("stale id 0 refreshes mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
+check("stale id 0 reasserts remote", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
+outbox = [];
+handleRawText(["Map"]);
+check("stale raw Map keeps valid mapping", record && record.id === 400, true);
+check("stale raw Map refreshes mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
+check("stale raw Map does not send unmapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Map"; }), false);
+
 // ------------------------------------------------ track reorder recovery
 // Simulate Live moving "Audio" from track index 0 to track index 1 and
 // renumbering its path while keeping the persistent object id.
