@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 RELEASE_DIR = DIST / "release"
+FIXED_ZIP_TIME = (2020, 1, 1, 0, 0, 0)
 
 
 def main() -> int:
@@ -35,7 +36,11 @@ def main() -> int:
         for src, dst_rel in files:
             if not src.is_file():
                 raise SystemExit(f"Missing release input: {src}")
-            zf.write(src, f"{folder}/{dst_rel}")
+            info = zipfile.ZipInfo(f"{folder}/{dst_rel}", date_time=FIXED_ZIP_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            zf.writestr(info, src.read_bytes())
     print(archive)
     return 0
 

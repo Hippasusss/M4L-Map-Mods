@@ -1,6 +1,6 @@
 // JSC mock tests for M4L Map Mods slot recovery, reorder reassert and target loss.
 // Run from repo root:
-//   /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc tests/test_recovery_and_loss.js
+//   /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc shared/tests/test_recovery_and_loss.js
 
 var autowatch;
 var outbox = [];

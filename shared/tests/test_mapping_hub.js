@@ -1,6 +1,6 @@
 // JSC tests for M4L Map Mods.MappingHub.js persistence and slot broadcasts.
 // Run from repo root:
-//   /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc tests/test_mapping_hub.js
+//   /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc shared/tests/test_mapping_hub.js
 
 var autowatch;
 var outbox = [];

@@ -1,6 +1,6 @@
 // Lightweight JSC test harness for SlotStore display labels.
 // Run from the repo root:
-//   /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc tests/test_display_labels.js
+//   /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc shared/tests/test_display_labels.js
 
 var autowatch;
 var outbox = [];

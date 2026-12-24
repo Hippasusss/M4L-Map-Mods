@@ -882,6 +882,8 @@ def main() -> int:
 
     # new root objects: persistent hub + event-driven track observers
     pr_id = root_alloc.take(); ids_allocated.append(pr_id)
+    expected_parameters[pr_id] = ["mapmods_maps", "mapmods_maps", 0]
+    rp["parameters"][pr_id] = ["mapmods_maps", "mapmods_maps", 0]
     hub_id = root_alloc.take(); ids_allocated.append(hub_id)
     r_hub_id = root_alloc.take(); ids_allocated.append(r_hub_id)
     pre_id = root_alloc.take(); ids_allocated.append(pre_id)
@@ -1596,7 +1598,7 @@ def main() -> int:
         assert abs((rect[1] + rect[3] / 2.0) - (map_rect[1] + map_rect[3] / 2.0)) <= 1.0, (slot, rect, map_rect)
         assert rect[0] >= 0.0 and rect[1] >= 0.0
     assert rrp["parameters"] == expected_parameters
-    assert len(rrp["parameters"]) == 48
+    assert len(rrp["parameters"]) == 49
     for k in list(old_parameters):
         if k.split("::")[0] in DELETED_ROOT_IDS:
             assert k not in rrp["parameters"], k

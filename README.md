@@ -67,11 +67,20 @@ Requires Python 3 and macOS's JavaScriptCore `jsc` (or set `JSC=/path/to/jsc`).
 ```bash
 python3 tools/run_tests.py
 python3 tools/build_all.py --check
-python3 tools/package_release.py --tag v1.0.0
+python3 tools/package_release.py --tag v1.1.1
 ```
 
 The builders run from the stock base `.amxd` files and regenerate both devices
-deterministically, embedding the shared JS/SVG/layout sources.
+deterministically, embedding the shared JS/SVG/layout sources. The release zip
+uses fixed timestamps so packaging is byte-reproducible too.
+
+GitHub releases are published manually via the `Release` workflow:
+
+```bash
+git tag v1.1.1
+git push origin v1.1.1
+gh workflow run release.yml -f tag=v1.1.1
+```
 
 ## Device details
 
