@@ -21,6 +21,7 @@ function arrayfromargs(a) {
 
 var objectsByPath = {};
 var objectsById = {};
+var liveApiCalls = 0;
 
 function register(path, id, name) {
     var o = { id: id, name: name, path: path };
@@ -51,6 +52,7 @@ register("live_set tracks 0 devices 0 parameters 1", 501, "Frequency");
 register("live_set tracks 0 devices 0 parameters 2", 502, "Long Parameter Name");
 
 function LiveAPI(ctx, spec) {
+    liveApiCalls++;
     var obj = null;
     if (typeof spec === "number") {
         obj = objectsById[spec] || null;
@@ -275,6 +277,98 @@ inlet = 7;
 msg_int(0);
 inlet = 0;
 check("Map off clears armed flag", armed === false && outbox.length === 0, true);
+
+// ---------------------------------------- startup restore / deferred validation
+slotIndex = 8;
+armed = false;
+var restoreRec = {
+    id: 501, path: "live_set tracks 0 devices 0 parameters 1", name: "Frequency",
+    trackId: 100, trackName: "Audio", rel: "devices 0 parameters 1",
+    devRel: "devices 0", deviceId: 500, deviceName: "Auto Filter", paramIndex: 1
+};
+outbox = [];
+liveApiCalls = 0;
+onHubState(encodeURIComponent(JSON.stringify(restoreRec)));
+check("restore applies stored record optimistically", record && record.id === 501, true);
+check("restore applies mapped display without LiveAPI", findOut(2, function (m) {
+    return m[1] === "text" && m[2] === "Frequency";
+}) && liveApiCalls === 0, true);
+check("restore binds observer target", findOut(0, function (m) {
+    return m[1] === "id" && m[2] === 501;
+}), true);
+check("restore reasserts remote", findOut(5, function (m) {
+    return m[1] === "id" && m[2] === 501;
+}), true);
+check("restore schedules deferred validation", retryOn === true && restorePendingId === 501, true);
+
+outbox = [];
+liveApiCalls = 0;
+pendingObsId = -1;
+handleObservedInput(501);
+check("observer confirmation cancels restore validation", retryOn === false && restorePendingId === 0, true);
+check("observer confirmation needs no LiveAPI", liveApiCalls === 0, true);
+check("observer confirmation schedules no task", pendingObsId, -1);
+
+// Without an observer confirmation, the one-shot retry validates once.
+outbox = [];
+onHubState(encodeURIComponent(JSON.stringify(restoreRec)));
+liveApiCalls = 0;
+outbox = [];
+retryTick();
+check("deferred validation resolves valid restore", record && record.id === 501 && retryOn === false, true);
+check("deferred validation uses one LiveAPI lookup", liveApiCalls, 1);
+
+// An invalid restored record clears itself after the one-shot validation.
+var badRec = {
+    id: 999, path: "live_set tracks 9 mixer_device volume", name: "Track Volume",
+    trackId: 0, trackName: "", rel: "", devRel: "", deviceId: 0, deviceName: "", paramIndex: -1
+};
+outbox = [];
+onHubState(encodeURIComponent(JSON.stringify(badRec)));
+check("invalid restore starts optimistic", record && record.id === 999, true);
+outbox = [];
+retryTick();
+check("invalid restored record clears after validation", record, null);
+check("invalid restored record clears hub", findOut(1, function (m) {
+    return m[1] === "m8modclear" && m[2] === "8";
+}), true);
+
+// ---------------------------------------- unmap cancels queued work
+slotIndex = 3;
+armed = false;
+record = null;
+scheduleMap(501);
+scheduleObs(501);
+outbox = [];
+onUserUnmap();
+mapTaskTick();
+obsTaskTick();
+check("unmap cancels queued map/observer tasks", record, null);
+
+// A late positive observer id after unmap must not recreate the mapping.
+outbox = [];
+onObserved(501);
+check("late observer after unmap does not resurrect", record, null);
+armStateImpl(1);
+outbox = [];
+onObserved(501);
+check("armed observer-first mapping still migrates", record && record.id === 501, true);
+armStateImpl(0);
+onUserUnmap();
+
+// Duplicate observer confirms and no-op raw Map clear do not allocate Tasks.
+slotIndex = 3;
+armed = false;
+record = null;
+lastObservedId = 0;
+pendingObsId = -1;
+pendingRaw = null;
+displayOverrideShown = false;
+displayLabel = "";
+handleObservedInput(0);
+check("empty observer id 0 skipped", pendingObsId, -1);
+queueTextArgs(["Map"]);
+check("empty raw Map skipped", pendingRaw, null);
 
 print("Passed " + passed + ", failed " + failed);
 if (failed > 0) throw new Error(failed + " recovery test(s) failed");
