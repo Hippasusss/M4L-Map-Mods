@@ -452,15 +452,15 @@ def recolour_mapbutton(mp):
     ):
         assert_color(x_btn[fg_key], YELLOW)
 
-    # Map button: unmapped "Map" label is yellow on the dark/transparent
-    # button; when mapped the runtime switches to a yellow button with black
-    # label text. The on-state keeps black text readable on the yellow pulse.
+    # Map button: unmapped "Map" label uses normal scheme text/background;
+    # when mapped the runtime switches to a yellow button with black label
+    # text. The on-state keeps black text readable on the yellow pulse.
     map_btn = top_box(mp, "obj-19")
     assert map_btn["maxclass"] == "live.text" and map_btn.get("text") == "Map"
     set_color(map_btn, "activebgcolor", CLEAR, old=[0.28, 0.84, 1.0, 0.0])
     set_color(map_btn, "activebgoncolor", YELLOW, old=[0.28, 0.84, 1.0, 1.0])
     set_color(
-        map_btn, "activetextcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5]
+        map_btn, "activetextcolor", WHITE_60, old=[1.0, 1.0, 1.0, 0.5]
     )
     set_color(map_btn, "bgcolor", CLEAR, old=[0.27, 0.29, 0.31, 1.0])
     set_color(map_btn, "bgoncolor", CLEAR, old=[0.27, 0.29, 0.31, 1.0])
@@ -468,7 +468,7 @@ def recolour_mapbutton(mp):
     set_color(
         map_btn, "focusbordercolor", YELLOW, old=[1.0, 1.0, 1.0, 0.2]
     )
-    set_color(map_btn, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
+    set_color(map_btn, "textcolor", WHITE_60, old=[1.0, 1.0, 1.0, 0.5])
     map_btn["activetextoncolor"] = list(DARK_TEXT)
 
     # Min/Max live.numboxes: yellow mapping accent, readable on black.
@@ -592,6 +592,7 @@ DYN_YELLOW = '"LCD Text / Icon"'
 DYN_BLUE = '"LCD Text / Icon Variant"'
 DYN_DARK = '"LCD Background"'
 DYN_TEXT = '"Text / Icon"'
+DYN_TEXT_BG = '"Text Background"'
 DYN_INACTIVE = '"LCD Text / Icon (Inactive)"'
 
 
@@ -621,9 +622,9 @@ def apply_theme_dynamic_mapbutton(mp):
             set_color_expression(box, attr, expression)
 
     apply_exprs("obj-19", {
-        "bgcolor": "themecolor.live_lcd_bg",
-        "bgoncolor": "themecolor.live_lcd_bg",
-        "textcolor": "themecolor.live_lcd_control_fg",
+        "bgcolor": "themecolor.live_control_text_bg",
+        "bgoncolor": "themecolor.live_control_text_bg",
+        "textcolor": "themecolor.live_control_fg",
         "activetextoncolor": "themecolor.live_lcd_bg",
         "activebgoncolor": "themecolor.live_lcd_control_fg",
         "bordercolor": "themecolor.live_lcd_control_fg",
@@ -652,10 +653,10 @@ def apply_theme_dynamic_mapbutton(mp):
 
     dyn("p color", "obj-9", f'activebgoncolor {DYN_DARK}')
     dyn("p color", "obj-2", f'activebgoncolor {DYN_YELLOW}')
-    dyn("p Mapping", "obj-60", f'activebgcolor {DYN_DARK}')
+    dyn("p Mapping", "obj-60", f'activebgcolor {DYN_TEXT_BG}')
     dyn("p Mapping", "obj-59", f'activebgcolor {DYN_YELLOW}')
     dyn("p Mapping", "obj-43", f'activetextcolor {DYN_DARK}')
-    dyn("p Mapping", "obj-42", f'activetextcolor {DYN_YELLOW}')
+    dyn("p Mapping", "obj-42", f'activetextcolor {DYN_TEXT}')
 
 
 def finalize_user_layout(rp):
@@ -1711,8 +1712,8 @@ def main() -> int:
         ("bgoncolor", CLEAR),
         ("bordercolor", YELLOW),
         ("focusbordercolor", YELLOW),
-        ("textcolor", YELLOW),
-        ("activetextcolor", YELLOW),
+        ("textcolor", WHITE_60),
+        ("activetextcolor", WHITE_60),
         ("activetextoncolor", DARK_TEXT),
     ):
         assert_color(re_map[key], value)
@@ -1761,7 +1762,7 @@ def main() -> int:
     allowed_root_dyn = {
         DYN_YELLOW, DYN_BLUE, DYN_DARK, DYN_TEXT, DYN_INACTIVE,
     }
-    allowed_mb_dyn = {DYN_YELLOW, DYN_DARK}
+    allowed_mb_dyn = {DYN_YELLOW, DYN_DARK, DYN_TEXT, DYN_TEXT_BG}
 
     def all_message_texts(patcher):
         out = []
@@ -1784,7 +1785,7 @@ def main() -> int:
             assert ";" not in msg, (label, "semicolon colour message", msg)
             for quoted in re.findall(r'"[^"]*"', msg):
                 assert quoted in allowed, (label, quoted, msg)
-    for banned in (DYN_BLUE, DYN_TEXT, DYN_INACTIVE):
+    for banned in (DYN_BLUE, DYN_INACTIVE):
         for msg in mb_msgs:
             assert banned not in msg, ("mapbutton", banned, msg)
 
@@ -1840,9 +1841,9 @@ def main() -> int:
         assert not re.findall(r'"[^"]*"', msg), ("root colour message", msg)
 
     map_expr_expected = {
-        "bgcolor": "themecolor.live_lcd_bg",
-        "bgoncolor": "themecolor.live_lcd_bg",
-        "textcolor": "themecolor.live_lcd_control_fg",
+        "bgcolor": "themecolor.live_control_text_bg",
+        "bgoncolor": "themecolor.live_control_text_bg",
+        "textcolor": "themecolor.live_control_fg",
         "activetextoncolor": "themecolor.live_lcd_bg",
         "activebgoncolor": "themecolor.live_lcd_control_fg",
         "bordercolor": "themecolor.live_lcd_control_fg",
@@ -1857,14 +1858,14 @@ def main() -> int:
         for _, box in iter_boxes(rmp)
     )
 
-    # p Mapping owns the Map button state colours: unassigned = LCD Background
-    # active background + yellow text; mapped = yellow active background + dark
-    # text. Both branches must use dynamic theme names and wire to obj-39 ->
+    # p Mapping owns the Map button state colours: unassigned = normal Text
+    # Background + Text / Icon; mapped = yellow active background + dark text.
+    # Both branches must use dynamic theme names and wire to obj-39 ->
     # MapButton root obj-19 (p Mapping outlet 3).
     pm_state = find_box_by_text(rmp, "p Mapping")["patcher"]
-    assert top_box(pm_state, "obj-60")["text"] == f"activebgcolor {DYN_DARK}"
+    assert top_box(pm_state, "obj-60")["text"] == f"activebgcolor {DYN_TEXT_BG}"
     assert top_box(pm_state, "obj-59")["text"] == f"activebgcolor {DYN_YELLOW}"
-    assert top_box(pm_state, "obj-42")["text"] == f"activetextcolor {DYN_YELLOW}"
+    assert top_box(pm_state, "obj-42")["text"] == f"activetextcolor {DYN_TEXT}"
     assert top_box(pm_state, "obj-43")["text"] == f"activetextcolor {DYN_DARK}"
     pm_state_cords = cord_set(pm_state["lines"])
     assert (("obj-15", 0), ("obj-21", 0)) in pm_state_cords
@@ -1880,7 +1881,7 @@ def main() -> int:
     assert (("obj-29", 3), ("obj-19", 0)) in mb_cords
     pm_state_msgs = all_message_texts(pm_state)
     assert pm_state_msgs.count(f"activebgcolor {DYN_YELLOW}") == 1, "only mapped p Mapping branch may set yellow activebgcolor"
-    assert pm_state_msgs.count(f"activebgcolor {DYN_DARK}") == 1, "only unassigned p Mapping branch may set dark activebgcolor"
+    assert pm_state_msgs.count(f"activebgcolor {DYN_TEXT_BG}") == 1, "only unassigned p Mapping branch may set text background activebgcolor"
     x_expr_expected = {
         "lcdcolor": "themecolor.live_lcd_control_fg",
         "textcolor": "themecolor.live_lcd_control_fg",
@@ -1919,7 +1920,7 @@ def main() -> int:
                 continue
             if mr == "p changeButtonStates":
                 raise AssertionError(("unexpected colour message", mr, box.get("id"), txt))
-            assert len(quoted) == 1 and quoted[0] in (DYN_YELLOW, DYN_DARK), (
+            assert len(quoted) == 1 and quoted[0] in (DYN_YELLOW, DYN_DARK, DYN_TEXT, DYN_TEXT_BG), (
                 mr, box.get("id"), txt,
             )
             seen.add(quoted[0])
