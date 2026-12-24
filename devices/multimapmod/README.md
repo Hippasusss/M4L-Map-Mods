@@ -1,7 +1,7 @@
 # MultiMapMod
 
 <p align="center">
-  <img src="MultimapMod.png" alt="MultiMapMod" width="602">
+  <img src="assets/MultimapMod.png" alt="MultiMapMod" width="602">
 </p>
 
 MultiMapMod is an improved version of Ableton Live's MultiMap device.
@@ -19,7 +19,7 @@ It also follows Ableton's colour scheme and theme, so it looks at home in Live a
 
 ## Install
 
-Copy `dist/MultiMapMod.amxd` into:
+Copy `MultiMapMod.amxd` from the latest release (or `dist/MultiMapMod.amxd` after building) into:
 
 `~/Music/Ableton/User Library/Max Audio Effect/Control Devices/`
 

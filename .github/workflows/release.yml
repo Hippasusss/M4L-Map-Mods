@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Run shared tests
+        run: python3 tools/run_tests.py
+      - name: Build both devices and verify determinism
+        run: python3 tools/build_all.py --check
+      - name: Package release zip
+        run: python3 tools/package_release.py --tag "${{ github.ref_name }}"
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/release/M4L-Map-Mods-${{ github.ref_name }}.zip
+            dist/MultiMapMod.amxd
+            dist/Map8Mod.amxd

@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Run shared tests
+        run: python3 tools/run_tests.py
+      - name: Build both devices and verify determinism
+        run: python3 tools/build_all.py --check
+      - name: Upload device artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: m4l-map-mods-devices
+          path: dist/*.amxd
+          if-no-files-found: error

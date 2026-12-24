@@ -1,6 +1,0 @@
-.DS_Store
-*.tmp
-*.bak
-*.orig
-__pycache__/
-*.pyc

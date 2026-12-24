@@ -2,7 +2,7 @@ autowatch = 1;
 inlets = 8;
 outlets = 7;
 
-// Per-slot mapping resolver for MultiMapMod.
+// Per-slot mapping resolver for M4L Map Mods.
 // Inputs (one per separate JS inlet):
 //   setindex <n>          slot number assigned by the root patcher
 //   state <n> <payload>   registry broadcast from the root hub
@@ -46,7 +46,7 @@ function safeCall(name, fn, args) {
     try {
         return fn.apply(null, args);
     } catch (e) {
-        post("MultiMapMod slot " + slotIndex + " " + name + " error: " + e + "\n");
+        post("MapMod slot " + slotIndex + " " + name + " error: " + e + "\n");
         return undefined;
     }
 }
@@ -64,7 +64,7 @@ function armStateImpl(n) {
     if (on === armed) return;
     armed = on;
     if (on) suppressLateObserver = false;
-    if (on && slotIndex > 0) outlet(1, "mmmodarm", String(slotIndex));
+    if (on && slotIndex > 0) outlet(1, "maparm", String(slotIndex));
 }
 function slotarmImpl(slot) {
     if (Number(slot) === Number(slotIndex)) return;
@@ -329,14 +329,14 @@ function bangImpl() {
 function hubSet(rec) {
     if (slotIndex <= 0 || !rec) return;
     try {
-        outlet(1, "mmmodset", String(slotIndex), encodeURIComponent(JSON.stringify(rec)));
+        outlet(1, "mapset", String(slotIndex), encodeURIComponent(JSON.stringify(rec)));
     } catch (e) {
-        post("MultiMapMod slot " + slotIndex + ": could not encode record: " + e + "\n");
+        post("MapMod slot " + slotIndex + ": could not encode record: " + e + "\n");
     }
 }
 
 function hubClear() {
-    if (slotIndex > 0) outlet(1, "mmmodclear", String(slotIndex));
+    if (slotIndex > 0) outlet(1, "mapclear", String(slotIndex));
 }
 
 // Send a resolved non-zero parameter id straight to the p Mapping reassert
@@ -567,7 +567,7 @@ function onHubState(enc) {
         if (!rec || typeof rec !== "object") return;
         restoreStoredMapping(rec);
     } catch (e) {
-        post("MultiMapMod slot " + slotIndex + ": bad stored record: " + e + "\n");
+        post("MapMod slot " + slotIndex + ": bad stored record: " + e + "\n");
     }
 }
 
@@ -1178,7 +1178,7 @@ function attemptResolve(force) {
     var pathChanged = record.path !== res.path;
     record = res;
     if (pathChanged) {
-        post("MultiMapMod slot " + slotIndex + " relocated id=" + res.id +
+        post("MapMod slot " + slotIndex + " relocated id=" + res.id +
             " trackId=" + res.trackId + " path=" + res.path + "\n");
     }
     if (changed) hubSet(record);

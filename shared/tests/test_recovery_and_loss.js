@@ -1,4 +1,4 @@
-// JSC mock tests for MultiMapMod slot recovery, reorder reassert and target loss.
+// JSC mock tests for M4L Map Mods slot recovery, reorder reassert and target loss.
 // Run from repo root:
 //   /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc tests/test_recovery_and_loss.js
 
@@ -81,7 +81,7 @@ function LiveAPI(ctx, spec) {
     };
 }
 
-load("src/MultiMapMod.SlotStore.js");
+load("shared/src/SlotStore.js");
 
 var passed = 0;
 var failed = 0;
@@ -107,7 +107,7 @@ slotIndex = 1;
 outbox = [];
 onNewMap(400);
 check("new map stores record", record && record.id === 400, true);
-check("new map hub save", findOut(1, function (m) { return m[1] === "mmmodset" && m[2] === "1"; }), true);
+check("new map hub save", findOut(1, function (m) { return m[1] === "mapset" && m[2] === "1"; }), true);
 check("new map reasserts remote id", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
 check("new map emits custom label", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
 check("new map turns Map toggle off", findOut(6, function (m) { return Number(m[1]) === 0; }), true);
@@ -149,7 +149,7 @@ outbox = [];
 trackTaskTick();
 check("reorder resolves stored record", record !== null && record.path ===
     "live_set tracks 1 mixer_device volume", true);
-check("reorder updates hub", findOut(1, function (m) { return m[1] === "mmmodset"; }), true);
+check("reorder updates hub", findOut(1, function (m) { return m[1] === "mapset"; }), true);
 check("reorder reasserts remote id", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
 check("reorder keeps custom label", displayLabel === "Audio | Vol", true);
 check("reorder does not re-emit observer target", findOut(0), false);
@@ -173,7 +173,7 @@ check("loss starts retry", retryOn === true, true);
 check("loss retry count is 4", retryMaxAttempts, 4);
 check("loss retry interval is 250", retryTask.interval, 250);
 check("loss hides/clears label while retrying", findOut(3, function (m) { return m[1] === "custom" && m[2] === ""; }), true);
-check("loss does not clear hub before retries exhaust", findOut(1, function (m) { return m[1] === "mmmodclear"; }), false);
+check("loss does not clear hub before retries exhaust", findOut(1, function (m) { return m[1] === "mapclear"; }), false);
 
 outbox = [];
 retryTick();
@@ -182,7 +182,7 @@ retryTick();
 check("record retained before final retry", record !== null, true);
 retryTick();
 check("record cleared after 4 failed retries", record, null);
-check("lost mapping clears hub", findOut(1, function (m) { return m[1] === "mmmodclear" && m[2] === "1"; }), true);
+check("lost mapping clears hub", findOut(1, function (m) { return m[1] === "mapclear" && m[2] === "1"; }), true);
 check("lost mapping emits observer id 0", findOut(0, function (m) { return m[1] === "id" && m[2] === 0; }), true);
 check("lost mapping resets state text Map", findOut(2, function (m) { return m[1] === "text" && m[2] === "Map"; }), true);
 check("lost mapping resets bare text Map", findOut(4, function (m) { return m[1] === "Map"; }), true);
@@ -198,7 +198,7 @@ check("second slot custom label", displayLabel === "Other | Vol", true);
 outbox = [];
 onUserUnmap();
 check("unmap clears record", record, null);
-check("unmap clears hub", findOut(1, function (m) { return m[1] === "mmmodclear" && m[2] === "2"; }), true);
+check("unmap clears hub", findOut(1, function (m) { return m[1] === "mapclear" && m[2] === "2"; }), true);
 check("unmap clears formatter label", findOut(3, function (m) { return m[1] === "custom" && m[2] === ""; }), true);
 check("unmap turns Map toggle off", findOut(6, function (m) { return Number(m[1]) === 0; }), true);
 check("unmap resets state text Map", findOut(2, function (m) { return m[1] === "text" && m[2] === "Map"; }), true);
@@ -212,7 +212,7 @@ slotIndex = 3;
 outbox = [];
 onNewMap(501);
 check("generic new map stores record", record && record.id === 501 && record.name === "Frequency", true);
-check("generic new map hub save", findOut(1, function (m) { return m[1] === "mmmodset" && m[2] === "3"; }), true);
+check("generic new map hub save", findOut(1, function (m) { return m[1] === "mapset" && m[2] === "3"; }), true);
 check("generic new map mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Frequency"; }), true);
 check("generic new map display text", findOut(4, function (m) { return m[1] === "Frequency"; }), true);
 
@@ -249,7 +249,7 @@ onUserUnmap();
 outbox = [];
 migrateLegacy(501);
 check("legacy migration stores record", record && record.id === 501 && record.name === "Frequency", true);
-check("legacy migration hub save", findOut(1, function (m) { return m[1] === "mmmodset" && m[2] === "6"; }), true);
+check("legacy migration hub save", findOut(1, function (m) { return m[1] === "mapset" && m[2] === "6"; }), true);
 check("legacy migration reasserts remote", findOut(5, function (m) { return m[1] === "id" && m[2] === 501; }), true);
 check("legacy migration drives mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Frequency"; }), true);
 
@@ -260,7 +260,7 @@ inlet = 7;
 outbox = [];
 msg_int(1);
 check("Map int on inlet 7 arms slot", armed === true, true);
-check("arming slot broadcasts arm request", findOut(1, function (m) { return m[1] === "mmmodarm" && m[2] === "7"; }), true);
+check("arming slot broadcasts arm request", findOut(1, function (m) { return m[1] === "maparm" && m[2] === "7"; }), true);
 inlet = 0;
 outbox = [];
 slotarm(7);
@@ -330,7 +330,7 @@ outbox = [];
 retryTick();
 check("invalid restored record clears after validation", record, null);
 check("invalid restored record clears hub", findOut(1, function (m) {
-    return m[1] === "mmmodclear" && m[2] === "8";
+    return m[1] === "mapclear" && m[2] === "8";
 }), true);
 
 // ---------------------------------------- unmap cancels queued work

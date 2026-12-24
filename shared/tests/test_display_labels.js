@@ -35,7 +35,7 @@ function LiveAPI(ctx, spec) {
     };
 }
 
-load("src/MultiMapMod.SlotStore.js");
+load("shared/src/SlotStore.js");
 
 var passed = 0;
 var failed = 0;

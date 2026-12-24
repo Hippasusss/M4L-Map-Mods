@@ -2,12 +2,12 @@ autowatch = 1;
 inlets = 1;
 outlets = 2;
 
-// Root-side persistent mapping registry for MultiMapMod.
-// Receives "set"/"clear"/"query" commands from the eight MapButton slots,
-// stores one JSON table in the parameter-enabled [pattr mmmod_maps], and
-// broadcasts per-slot records back through "s mmmod_hub_reply".
+// Root-side persistent mapping registry for M4L Map Mods.
+// Receives "set"/"clear"/"query"/"arm" commands from the eight MapButton
+// slots, stores one JSON table in the parameter-enabled [pattr mapmods_maps],
+// and broadcasts per-slot records back through "s ---mapmods_hub_reply".
 
-var PREFIX = "MMMOD1:";
+var PREFIX = "MAPMODS1:";
 var slots = {};
 
 function list() {
@@ -16,34 +16,32 @@ function list() {
     anything.apply(this, arrayfromargs(arguments));
 }
 
-// Explicit handlers avoid any special meaning of generic "set"/"clear"
-// selectors inside the JS engine.
-function mmmodquery(slot) { sendSlot(String(slot)); }
-function mmmodset(slot, enc) { setSlot(String(slot), String(enc)); }
-function mmmodclear(slot) { clearSlot(String(slot)); }
-function mmmodarm(slot) { broadcastArm(String(slot)); }
+function mapquery(slot) { sendSlot(String(slot)); }
+function mapset(slot, enc) { setSlot(String(slot), String(enc)); }
+function mapclear(slot) { clearSlot(String(slot)); }
+function maparm(slot) { broadcastArm(String(slot)); }
 
 function anything() {
     var a = arrayfromargs(arguments);
     var cmd = "";
     try { cmd = String(messagename); } catch (e) { cmd = ""; }
-    // In Max JS the selector of an unknown message is exposed as "messagename"
-    // and is NOT part of the arguments. For list-form input, the first atom is
-    // the command instead.
+    // In Max JS the selector of an unknown message is exposed as
+    // "messagename" and is NOT part of the arguments. For list-form input,
+    // the first atom is the command instead.
     if (cmd === "" || cmd === "list") {
         if (!a.length) return;
         cmd = String(a[0]);
         a = a.slice(1);
     }
-    if (cmd === "mmmod_state") {
+    if (cmd === "map_state") {
         if (a.length >= 1) loadState(a[0]);
-    } else if ((cmd === "mmmodset" || cmd === "set") && a.length >= 2) {
+    } else if (cmd === "mapset" && a.length >= 2) {
         setSlot(String(a[0]), String(a[1]));
-    } else if ((cmd === "mmmodclear" || cmd === "clear") && a.length >= 1) {
+    } else if (cmd === "mapclear" && a.length >= 1) {
         clearSlot(String(a[0]));
-    } else if ((cmd === "mmmodquery" || cmd === "query") && a.length >= 1) {
+    } else if (cmd === "mapquery" && a.length >= 1) {
         sendSlot(String(a[0]));
-    } else if ((cmd === "mmmodarm" || cmd === "arm") && a.length >= 1) {
+    } else if (cmd === "maparm" && a.length >= 1) {
         broadcastArm(String(a[0]));
     } else if (cmd === "queryall") {
         broadcastAll();
@@ -61,7 +59,7 @@ function loadState(raw) {
             broadcastAll();
         }
     } catch (e) {
-        post("MultiMapMod hub: could not parse stored mapping state: " + e + "\n");
+        post("MapMod hub: could not parse stored mapping state: " + e + "\n");
     }
 }
 
@@ -92,7 +90,7 @@ function save() {
     try {
         encoded = PREFIX + encodeURIComponent(JSON.stringify(slots));
     } catch (e) {
-        post("MultiMapMod hub: could not serialize mapping state: " + e + "\n");
+        post("MapMod hub: could not serialize mapping state: " + e + "\n");
         return;
     }
     outlet(0, encoded);
@@ -105,7 +103,7 @@ function setSlot(slot, enc) {
         slots[slot] = rec;
         save();
     } catch (e) {
-        post("MultiMapMod hub: bad slot record for slot " + slot + ": " + e + "\n");
+        post("MapMod hub: bad slot record for slot " + slot + ": " + e + "\n");
     }
 }
 

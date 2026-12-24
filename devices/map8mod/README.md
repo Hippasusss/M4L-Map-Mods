@@ -15,7 +15,7 @@ It also follows Ableton's colour scheme and theme, so it looks at home in Live a
 
 ## Install
 
-Copy `dist/Map8Mod.amxd` into:
+Copy `Map8Mod.amxd` from the latest release (or `dist/Map8Mod.amxd` after building) into:
 
 `~/Music/Ableton/User Library/Max Audio Effect/Control Devices/`
 
