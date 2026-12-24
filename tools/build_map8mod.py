@@ -525,13 +525,13 @@ def recolour_mapbutton(mp):
 
 LCD_NUMBOX_THEME_EXPRESSIONS = {
     "activebgcolor": "themecolor.live_lcd_bg",
-    "activeslidercolor": "themecolor.live_lcd_control_fg",
-    "activetricolor": "themecolor.live_lcd_control_fg",
-    "activetricolor2": "themecolor.live_lcd_control_fg",
-    "bordercolor": "themecolor.live_lcd_control_fg",
-    "focusbordercolor": "themecolor.live_lcd_control_fg",
+    "activeslidercolor": "themecolor.live_control_fg",
+    "activetricolor": "themecolor.live_control_fg",
+    "activetricolor2": "themecolor.live_control_fg",
+    "bordercolor": "themecolor.live_control_fg",
+    "focusbordercolor": "themecolor.live_control_fg",
     "textcolor": "themecolor.live_lcd_control_fg",
-    "tricolor2": "themecolor.live_lcd_control_fg",
+    "tricolor2": "themecolor.live_control_fg",
 }
 MACRO_NUMBOX_THEME_EXPRESSIONS = {
     "activebgcolor": "themecolor.live_control_text_bg",
