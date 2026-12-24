@@ -574,11 +574,12 @@ function migrateLegacy(n) {
     lastObservedId = n;
     hubSet(record);
     reassertRemote(n);
+    outlet(6, 0);
     if (migrated) {
         cancelRetry();
         applyDisplay(record, true);
     } else {
-        clearDisplay();
+        clearDisplay(true);
         startRetry();
     }
 }
@@ -603,6 +604,10 @@ function onNewMap(n) {
     legacySeenId = 0;
     hubSet(record);
     reassertRemote(n);
+    // Finish arming deterministically: turn the Map toggle off before the
+    // mapped state colours are applied, so the button uses the mapped
+    // active background even if the legacy getParamInfo response is gated.
+    outlet(6, 0);
     if (rec) applyDisplay(record, true); else clearDisplay(true);
     lastEmittedId = n; // the legacy observer path already received this id
     lastObservedId = n; // skip the duplicate observer confirmation echo
@@ -655,6 +660,7 @@ function onObserved(n) {
                 hubSet(record);
                 reassertRemote(n);
                 cancelRetry();
+                outlet(6, 0);
                 if (adopted) {
                     applyDisplay(record, true);
                 } else {
@@ -684,6 +690,7 @@ function onUserUnmap() {
     lastTargetId = 0;
     lastEmittedId = 0;
     lastObservedId = 0;
+    outlet(6, 0);
     clearDisplay(true);
     hubClear();
 }

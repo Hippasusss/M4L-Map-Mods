@@ -108,9 +108,11 @@ check("new map stores record", record && record.id === 400, true);
 check("new map hub save", findOut(1, function (m) { return m[1] === "m8modset" && m[2] === "1"; }), true);
 check("new map reasserts remote id", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
 check("new map emits custom label", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
+check("new map turns Map toggle off", findOut(6, function (m) { return Number(m[1]) === 0; }), true);
 outbox = [];
 onNewMap(400);
 check("remap same custom label re-emits mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
+check("remap turns Map toggle off before mapped display", outbox.some(function (m) { return m[0] === 6 && Number(m[1]) === 0; }), true);
 
 // A confirming observer echo for the already-known target must not trigger
 // another remote reassert or display update.
@@ -184,6 +186,7 @@ onUserUnmap();
 check("unmap clears record", record, null);
 check("unmap clears hub", findOut(1, function (m) { return m[1] === "m8modclear" && m[2] === "2"; }), true);
 check("unmap clears formatter label", findOut(3, function (m) { return m[1] === "custom" && m[2] === ""; }), true);
+check("unmap turns Map toggle off", findOut(6, function (m) { return Number(m[1]) === 0; }), true);
 check("unmap resets state text Map", findOut(2, function (m) { return m[1] === "text" && m[2] === "Map"; }), true);
 check("unmap resets bare text Map", findOut(4, function (m) { return m[1] === "Map"; }), true);
 
