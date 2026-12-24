@@ -46,6 +46,9 @@ register("live_set tracks 0", 100, "Audio");
 register("live_set tracks 0 mixer_device volume", 400, "Track Volume");
 register("live_set tracks 1", 101, "Other");
 register("live_set tracks 1 mixer_device volume", 401, "Track Volume");
+register("live_set tracks 0 devices 0", 500, "Auto Filter");
+register("live_set tracks 0 devices 0 parameters 1", 501, "Frequency");
+register("live_set tracks 0 devices 0 parameters 2", 502, "Long Parameter Name");
 
 function LiveAPI(ctx, spec) {
     var obj = null;
@@ -178,6 +181,51 @@ onUserUnmap();
 check("unmap clears record", record, null);
 check("unmap clears hub", findOut(1, function (m) { return m[1] === "mmmodclear" && m[2] === "2"; }), true);
 check("unmap clears formatter label", findOut(3, function (m) { return m[1] === "custom" && m[2] === ""; }), true);
+
+// ------------------------------------- new mapping display fixes
+// Generic parameters have no custom label; the direct new-map update must
+// still drive both the mapped-state colour branch and the display chain so
+// the Map button turns yellow immediately without waiting for a reload.
+slotIndex = 3;
+outbox = [];
+onNewMap(501);
+check("generic new map stores record", record && record.id === 501 && record.name === "Frequency", true);
+check("generic new map hub save", findOut(1, function (m) { return m[1] === "mmmodset" && m[2] === "3"; }), true);
+check("generic new map mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Frequency"; }), true);
+check("generic new map display text", findOut(4, function (m) { return m[1] === "Frequency"; }), true);
+
+slotIndex = 4;
+outbox = [];
+onNewMap(502);
+check("long raw name truncates like stringFormat", findOut(2, function (m) { return m[1] === "text" && m[2] === "Long Para..."; }), true);
+
+// If metadata lookup fails on a fresh map, the observer confirmation echo
+// must not cancel the retry; once the object is available the retry resolves
+// metadata and updates the display.
+slotIndex = 5;
+outbox = [];
+onNewMap(503);
+check("missing metadata starts retry", record && record.id === 503 && retryOn === true, true);
+outbox = [];
+onObserved(503);
+check("observer echo keeps incomplete retry", retryOn, true);
+register("live_set tracks 0 devices 0 parameters 3", 503, "Resonance");
+outbox = [];
+retryTick();
+check("retry resolves metadata", record && record.id === 503 && record.name === "Resonance", true);
+check("retry drives mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Resonance"; }), true);
+check("retry drives display text", findOut(4, function (m) { return m[1] === "Resonance"; }), true);
+check("retry clears retry flag", retryOn, false);
+
+// Legacy observer-first migration must also attach remote control and UI.
+slotIndex = 6;
+onUserUnmap();
+outbox = [];
+migrateLegacy(501);
+check("legacy migration stores record", record && record.id === 501 && record.name === "Frequency", true);
+check("legacy migration hub save", findOut(1, function (m) { return m[1] === "mmmodset" && m[2] === "6"; }), true);
+check("legacy migration reasserts remote", findOut(5, function (m) { return m[1] === "id" && m[2] === 501; }), true);
+check("legacy migration drives mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Frequency"; }), true);
 
 print("Passed " + passed + ", failed " + failed);
 if (failed > 0) throw new Error(failed + " recovery test(s) failed");

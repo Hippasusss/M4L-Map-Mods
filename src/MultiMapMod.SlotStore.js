@@ -263,12 +263,13 @@ function handleRawText(a) {
         var changed = (String(label) !== displayLabel);
         displayLabel = String(label);
         displayOverrideShown = true;
+        lastDisplayShown = displayLabel;
         if (changed) {
             outlet(3, "custom", displayLabel); // future raw names use this label
             sendDisplayLabel();                // override the raw name just shown
         }
     } else {
-        clearDisplay();
+        resetDisplayOverride();
     }
 }
 
@@ -313,6 +314,7 @@ function reassertRemote(n) {
 
 var displayOverrideShown = false;
 var displayLabel = "";
+var lastDisplayShown = "";
 
 function stripLabelQuotes(v) {
     if (v === undefined || v === null) return "";
@@ -439,6 +441,41 @@ function sendDisplayLabel() {
     outlet(4, displayLabel);         // bare "<label>" -> p setText (live.text display)
 }
 
+// Match stringFormat.js's truncation for the generic raw-name display so the
+// direct new-mapping update agrees with later getParamInfo responses.
+function formatRawDisplay(raw) {
+    var s = stripLabelQuotes(raw);
+    if (!s) return "";
+    if (s.length > 12) return s.substring(0, 9) + "...";
+    return s;
+}
+
+function resetDisplayOverride() {
+    if (displayOverrideShown || displayLabel.length) {
+        outlet(3, "custom", "");
+    }
+    displayOverrideShown = false;
+    displayLabel = "";
+}
+
+function sendRawDisplay(rec) {
+    if (!rec) {
+        lastDisplayShown = "";
+        return;
+    }
+    var text = formatRawDisplay(rec.name);
+    if (!text) {
+        lastDisplayShown = "";
+        return;
+    }
+    if (text === lastDisplayShown) return;
+    lastDisplayShown = text;
+    // Drive both the mapped-state colour branch (outlet 2 -> obj-15) and the
+    // display/X-visibility chain (outlet 4 -> p Mapping outlet 2) directly.
+    outlet(2, "text", text);
+    outlet(4, text);
+}
+
 function applyDisplay(rec) {
     var label = computeDisplayLabel(rec);
     if (label) {
@@ -446,22 +483,21 @@ function applyDisplay(rec) {
         if (!displayOverrideShown || s !== displayLabel) {
             displayLabel = s;
             displayOverrideShown = true;
+            lastDisplayShown = s;
             // Tell the per-slot stringFormat.js which label to output whenever
             // the raw getParamInfo text arrives, and update the text once.
             outlet(3, "custom", displayLabel);
             sendDisplayLabel();
         }
     } else {
-        clearDisplay();
+        resetDisplayOverride();
+        sendRawDisplay(rec);
     }
 }
 
 function clearDisplay(showMap) {
-    if (displayOverrideShown || displayLabel.length) {
-        outlet(3, "custom", "");
-    }
-    displayOverrideShown = false;
-    displayLabel = "";
+    resetDisplayOverride();
+    lastDisplayShown = "";
     if (showMap) {
         // Reset both the display/state text path and the p Mapping colour
         // state path back to the unmapped "Map" state.
@@ -483,15 +519,7 @@ function onHubState(enc) {
             hubSet(record);
             applyDisplay(record);
         } else if (legacySeenId > 0) {
-            var migrated = metaFromId(legacySeenId);
-            if (migrated) {
-                record = migrated;
-                lastEmittedId = legacySeenId;
-                hubSet(record);
-                applyDisplay(record);
-            } else {
-                clearDisplay();
-            }
+            migrateLegacy(legacySeenId);
         } else {
             clearDisplay();
         }
@@ -517,12 +545,18 @@ function onHubState(enc) {
 
 function migrateLegacy(n) {
     var migrated = metaFromId(n);
+    record = migrated ? migrated : minimalRecord(n);
+    lastTargetId = n;
+    lastEmittedId = n;
+    lastObservedId = n;
+    hubSet(record);
+    reassertRemote(n);
     if (migrated) {
-        record = migrated;
-        lastTargetId = n;
-        lastEmittedId = n;
-        hubSet(record);
+        cancelRetry();
         applyDisplay(record);
+    } else {
+        clearDisplay();
+        startRetry();
     }
 }
 
@@ -572,6 +606,12 @@ function onObserved(n) {
             // Observer confirmation. The track-list observer owns path
             // relocation, so an unchanged id needs no LiveAPI resolve pass.
             applyDisplay(record);
+            if (!record.path || !record.name) {
+                // Metadata lookup failed on a fresh map; keep retrying so the
+                // button label/state resolves instead of being canceled here.
+                if (!retryOn) startRetry();
+                return;
+            }
             cancelRetry();
             if (lastObservedId !== n) {
                 lastObservedId = n;
