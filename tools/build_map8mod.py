@@ -552,13 +552,9 @@ def apply_theme_dynamic_root(rp):
     for box in numbox_boxes:
         for attr, expression in NUMBOX_THEME_EXPRESSIONS.items():
             set_color_expression(box, attr, expression)
-        if box.get("varname", "").startswith("Curve"):
-            set_color_expression(box, "textcolor", CURVE_TEXT_THEME_EXPRESSION)
-        else:
-            # Preserve the user's latest choice: Macro numboxes use Live's
-            # default control text colour rather than an explicit override.
-            box.pop("textcolor", None)
-            box.get("saved_attribute_attributes", {}).pop("textcolor", None)
+        # All numboxes sit on an LCD-background surface, so bind their text to
+        # LCD Text / Icon too; the default control text is dark in light themes.
+        set_color_expression(box, "textcolor", CURVE_TEXT_THEME_EXPRESSION)
 
     # Root background attributes are copied from the user's saved layout in
     # apply_user_layout(); the legacy live.colors/route/vexpr/bgcolor chain
@@ -1670,10 +1666,7 @@ def main() -> int:
     for box in numboxes:
         assert_color(box["bordercolor"], WHITE_20)
         assert_color(box["focusbordercolor"], WHITE_20)
-        if box.get("varname", "").startswith("Curve"):
-            assert_color(box["textcolor"], WHITE_60)
-        else:
-            assert "textcolor" not in box, box.get("id")
+        assert_color(box["textcolor"], WHITE_60)
         assert_color(box["activetricolor"], CYAN)
         assert_color(box["activetricolor2"], CYAN)
         assert_color(box["activeslidercolor"], CYAN)
@@ -1813,14 +1806,9 @@ def main() -> int:
     assert colour_attrs_targeting(rrp, numbox_ids) == {}
     for bid in numbox_ids:
         box = top_box(rrp, bid)
-        if box.get("varname", "").startswith("Curve"):
-            expected_expr = dict(NUMBOX_THEME_EXPRESSIONS)
-            expected_expr["textcolor"] = CURVE_TEXT_THEME_EXPRESSION
-            assert color_expressions(box) == expected_expr, bid
-        else:
-            assert color_expressions(box) == NUMBOX_THEME_EXPRESSIONS, bid
-            assert "textcolor" not in box
-            assert "textcolor" not in box.get("saved_attribute_attributes", {})
+        expected_expr = dict(NUMBOX_THEME_EXPRESSIONS)
+        expected_expr["textcolor"] = CURVE_TEXT_THEME_EXPRESSION
+        assert color_expressions(box) == expected_expr, bid
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
     assert color_expressions(panel) == {"bgfillcolor": "themecolor.live_lcd_bg"}
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
