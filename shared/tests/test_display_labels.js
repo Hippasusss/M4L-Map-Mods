@@ -101,12 +101,12 @@ check("pan raw override Pan", computeDisplayLabel({
     trackName: "4-Audio",
     name: "Track Pan"
 }, "Pan"), "4-Audio | pan");
-check("pan device param Pan not mistaken", computeDisplayLabel({
+check("pan device param Pan labeled with track", computeDisplayLabel({
     trackName: "4-Audio",
     deviceId: 12,
     paramIndex: 2,
     name: "Pan"
-}), false);
+}), "4-Audio | Pan");
 check("pan no trackName falls back", computeDisplayLabel({
     trackName: "",
     rel: "mixer_device panning",
@@ -214,12 +214,35 @@ check("device on raw quoted", computeDisplayLabel({
     paramIndex: 0,
     deviceName: '"Auto Filter"'
 }, '"Device On"'), "1-MIDI | Auto Filter");
-check("device param unrelated", computeDisplayLabel({
-    trackName: "1-MIDI",
+check("device param gets track prefix", computeDisplayLabel({
+    trackName: "BASS",
     deviceId: 301,
     paramIndex: 1,
     deviceName: "Auto Filter",
-    path: "live_set tracks 1 devices 0 parameters 1",
+    path: "live_set tracks 0 devices 0 parameters 1",
+    name: "Frequency"
+}), "BASS | Frequency");
+check("device param quoted raw name", computeDisplayLabel({
+    trackName: "BASS",
+    deviceId: 301,
+    paramIndex: 1,
+    deviceName: "Auto Filter",
+    name: '"Frequency"'
+}), "BASS | Frequency");
+check("device param raw override", computeDisplayLabel({
+    trackName: "BASS",
+    deviceId: 301,
+    paramIndex: 1,
+    deviceName: "Auto Filter"
+}, "Frequency"), "BASS | Frequency");
+check("device param makeRecord path", computeDisplayLabel(
+    makeRecord(905, "live_set tracks 2 devices 0 parameters 1", "Frequency")
+), "4-Audio | Frequency");
+check("device param no trackName falls back", computeDisplayLabel({
+    trackName: "",
+    deviceId: 301,
+    paramIndex: 1,
+    deviceName: "Auto Filter",
     name: "Frequency"
 }), false);
 check("device Volume is not track volume", computeDisplayLabel({
@@ -229,7 +252,7 @@ check("device Volume is not track volume", computeDisplayLabel({
     deviceName: "Auto Filter",
     path: "live_set tracks 1 devices 0 parameters 1",
     name: "Volume"
-}), false);
+}), "1-MIDI | Volume");
 check("unrelated raw", computeDisplayLabel({
     trackName: "1-MIDI",
     name: "Cutoff"

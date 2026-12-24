@@ -205,25 +205,26 @@ check("unmap resets state text Map", findOut(2, function (m) { return m[1] === "
 check("unmap resets bare text Map", findOut(4, function (m) { return m[1] === "Map"; }), true);
 
 // ------------------------------------- new mapping display fixes
-// Generic parameters have no custom label; the direct new-map update must
-// still drive both the mapped-state colour branch and the display chain so
-// the Map button turns yellow immediately without waiting for a reload.
+// Device parameters use a custom "Track | Parameter" label and the direct
+// new-map update must drive both the mapped-state colour branch and the
+// display chain so the Map button updates immediately without a reload.
 slotIndex = 3;
 outbox = [];
 onNewMap(501);
 check("generic new map stores record", record && record.id === 501 && record.name === "Frequency", true);
 check("generic new map hub save", findOut(1, function (m) { return m[1] === "mapset" && m[2] === "3"; }), true);
-check("generic new map mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Frequency"; }), true);
-check("generic new map display text", findOut(4, function (m) { return m[1] === "Frequency"; }), true);
+check("generic new map custom label", findOut(3, function (m) { return m[1] === "custom" && m[2] === "Other | Frequency"; }), true);
+check("generic new map mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Frequency"; }), true);
+check("generic new map display text", findOut(4, function (m) { return m[1] === "Other | Frequency"; }), true);
 
 slotIndex = 4;
 outbox = [];
 onNewMap(502);
-check("long raw name truncates like stringFormat", findOut(2, function (m) { return m[1] === "text" && m[2] === "Long Para..."; }), true);
+check("long device param keeps full track label", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Long Parameter Name"; }), true);
 outbox = [];
 onNewMap(502);
-check("remap same raw target re-emits mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Long Para..."; }), true);
-check("remap same raw target re-emits display", findOut(4, function (m) { return m[1] === "Long Para..."; }), true);
+check("remap same device param re-emits mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Long Parameter Name"; }), true);
+check("remap same device param re-emits display", findOut(4, function (m) { return m[1] === "Other | Long Parameter Name"; }), true);
 
 // If metadata lookup fails on a fresh map, the observer confirmation echo
 // must not cancel the retry; once the object is available the retry resolves
@@ -239,8 +240,8 @@ register("live_set tracks 0 devices 0 parameters 3", 503, "Resonance");
 outbox = [];
 retryTick();
 check("retry resolves metadata", record && record.id === 503 && record.name === "Resonance", true);
-check("retry drives mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Resonance"; }), true);
-check("retry drives display text", findOut(4, function (m) { return m[1] === "Resonance"; }), true);
+check("retry drives mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Resonance"; }), true);
+check("retry drives display text", findOut(4, function (m) { return m[1] === "Other | Resonance"; }), true);
 check("retry clears retry flag", retryOn, false);
 
 // Legacy observer-first migration must also attach remote control and UI.
@@ -251,7 +252,7 @@ migrateLegacy(501);
 check("legacy migration stores record", record && record.id === 501 && record.name === "Frequency", true);
 check("legacy migration hub save", findOut(1, function (m) { return m[1] === "mapset" && m[2] === "6"; }), true);
 check("legacy migration reasserts remote", findOut(5, function (m) { return m[1] === "id" && m[2] === 501; }), true);
-check("legacy migration drives mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Frequency"; }), true);
+check("legacy migration drives mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Frequency"; }), true);
 
 // ------------------------------------------------ arm mutual exclusion
 slotIndex = 7;
@@ -291,7 +292,7 @@ liveApiCalls = 0;
 onHubState(encodeURIComponent(JSON.stringify(restoreRec)));
 check("restore applies stored record optimistically", record && record.id === 501, true);
 check("restore applies mapped display without LiveAPI", findOut(2, function (m) {
-    return m[1] === "text" && m[2] === "Frequency";
+    return m[1] === "text" && m[2] === "Audio | Frequency";
 }) && liveApiCalls === 0, true);
 check("restore binds observer target", findOut(0, function (m) {
     return m[1] === "id" && m[2] === 501;

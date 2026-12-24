@@ -41,7 +41,8 @@ Effect > Control Devices** in Live's browser.
 
 - Mappings survive track reordering and keep controlling the right parameters.
 - Clearer mapping labels: `Track Name | Vol`, `Track Name | pan`,
-  `Track Name | Off`, `Track Name | SndA`, `Track Name | SndB`, etc.
+  `Track Name | Off`, `Track Name | SndA`, `Track Name | SndB`, and mapped
+  device parameters as `Track Name | Parameter` (e.g. `BASS | Frequency`).
 - Hidden one-click Unmap X button appears only when a mapping exists.
 - One Map button can be armed at a time, avoiding duplicate remote-control
   conflicts.

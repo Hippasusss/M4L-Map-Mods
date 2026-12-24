@@ -472,6 +472,12 @@ function computeDisplayLabel(rec, rawOverride) {
         if (track) return track;
         if (dev) return dev;
     }
+
+    // Any other mapped device parameter: "Track Name | Parameter Name",
+    // e.g. Auto Filter Frequency on track BASS -> "BASS | Frequency".
+    if (looksLikeDeviceParam && track && raw) {
+        return track + " | " + raw;
+    }
     return false;
 }
 
