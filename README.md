@@ -1,5 +1,12 @@
 # M4L Map Mods
 
+<table>
+  <tr>
+    <td align="center"><img src="devices/multimapmod/assets/MultimapMod.png" alt="MultiMapMod" width="300"></td>
+    <td align="center"><img src="devices/map8mod/assets/Map8Mod.png" alt="Map8Mod" width="300"></td>
+  </tr>
+</table>
+
 Improved Max for Live mapping devices for Ableton Live, sharing one tested
 mapping resolver and build pipeline:
 
@@ -9,18 +16,6 @@ mapping resolver and build pipeline:
 Both devices fix Ableton's stock mapping problems: mappings survive track
 reordering, keep controlling the right parameters, and relabel correctly.
 Mappings whose target is deleted clear themselves cleanly.
-
-## MultiMapMod
-
-<p align="center">
-  <img src="devices/multimapmod/assets/MultimapMod.png" alt="MultiMapMod" width="602">
-</p>
-
-## Map8Mod
-
-<p align="center">
-  <img src="devices/map8mod/assets/Map8Mod.png" alt="Map8Mod" width="634">
-</p>
 
 ## Download
 
