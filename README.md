@@ -67,7 +67,7 @@ Requires Python 3 and macOS's JavaScriptCore `jsc` (or set `JSC=/path/to/jsc`).
 ```bash
 python3 tools/run_tests.py
 python3 tools/build_all.py --check
-python3 tools/package_release.py --tag v1.1.3
+python3 tools/package_release.py --tag v1.1.4
 ```
 
 The builders run from the stock base `.amxd` files and regenerate both devices
@@ -77,9 +77,9 @@ uses fixed timestamps so packaging is byte-reproducible too.
 GitHub releases are published manually via the `Release` workflow:
 
 ```bash
-git tag v1.1.3
-git push origin v1.1.3
-gh workflow run release.yml -f tag=v1.1.3
+git tag v1.1.4
+git push origin v1.1.4
+gh workflow run release.yml -f tag=v1.1.4
 ```
 
 ## Device details
