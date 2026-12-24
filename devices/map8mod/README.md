@@ -1,7 +1,7 @@
 # Map8Mod
 
 <p align="center">
-  <img src="assets/Map8Mod.png" alt="Map8Mod" width="634">
+  <img src="assets/Map8Mod.png?v=2" alt="Map8Mod" width="634" height="376">
 </p>
 
 Map8Mod is an improved version of Ableton Live's Map8 device.
