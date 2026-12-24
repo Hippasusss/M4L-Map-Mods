@@ -523,16 +523,26 @@ def recolour_mapbutton(mp):
     assert patcher_stats(mp) == stats_before
 
 
-NUMBOX_THEME_EXPRESSIONS = {
+LCD_NUMBOX_THEME_EXPRESSIONS = {
     "activebgcolor": "themecolor.live_lcd_bg",
-    "activeslidercolor": "themecolor.live_lcd_control_fg_alt",
-    "activetricolor": "themecolor.live_lcd_control_fg_alt",
-    "activetricolor2": "themecolor.live_lcd_control_fg_alt",
+    "activeslidercolor": "themecolor.live_lcd_control_fg",
+    "activetricolor": "themecolor.live_lcd_control_fg",
+    "activetricolor2": "themecolor.live_lcd_control_fg",
+    "bordercolor": "themecolor.live_lcd_control_fg",
+    "focusbordercolor": "themecolor.live_lcd_control_fg",
+    "textcolor": "themecolor.live_lcd_control_fg",
+    "tricolor2": "themecolor.live_lcd_control_fg",
+}
+MACRO_NUMBOX_THEME_EXPRESSIONS = {
+    "activebgcolor": "themecolor.live_control_text_bg",
+    "activeslidercolor": "themecolor.live_control_fg",
+    "activetricolor": "themecolor.live_control_fg",
+    "activetricolor2": "themecolor.live_control_fg",
     "bordercolor": "themecolor.live_control_fg",
-    "focusbordercolor": "themecolor.live_lcd_control_fg_alt",
+    "focusbordercolor": "themecolor.live_control_fg",
+    "textcolor": "themecolor.live_control_fg",
     "tricolor2": "themecolor.live_control_fg",
 }
-CURVE_TEXT_THEME_EXPRESSION = "themecolor.live_lcd_control_fg"
 
 
 def apply_theme_dynamic_root(rp):
@@ -550,11 +560,13 @@ def apply_theme_dynamic_root(rp):
         h["box"].get("maxclass") == "live.dial" for h in rp["boxes"]
     )
     for box in numbox_boxes:
-        for attr, expression in NUMBOX_THEME_EXPRESSIONS.items():
+        is_curve = box.get("varname", "").startswith("Curve")
+        expressions = (
+            LCD_NUMBOX_THEME_EXPRESSIONS if is_curve
+            else MACRO_NUMBOX_THEME_EXPRESSIONS
+        )
+        for attr, expression in expressions.items():
             set_color_expression(box, attr, expression)
-        # All numboxes sit on an LCD-background surface, so bind their text to
-        # LCD Text / Icon too; the default control text is dark in light themes.
-        set_color_expression(box, "textcolor", CURVE_TEXT_THEME_EXPRESSION)
 
     # Root background attributes are copied from the user's saved layout in
     # apply_user_layout(); the legacy live.colors/route/vexpr/bgcolor chain
@@ -1806,8 +1818,11 @@ def main() -> int:
     assert colour_attrs_targeting(rrp, numbox_ids) == {}
     for bid in numbox_ids:
         box = top_box(rrp, bid)
-        expected_expr = dict(NUMBOX_THEME_EXPRESSIONS)
-        expected_expr["textcolor"] = CURVE_TEXT_THEME_EXPRESSION
+        expected_expr = (
+            LCD_NUMBOX_THEME_EXPRESSIONS
+            if box.get("varname", "").startswith("Curve")
+            else MACRO_NUMBOX_THEME_EXPRESSIONS
+        )
         assert color_expressions(box) == expected_expr, bid
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
     assert color_expressions(panel) == {"bgfillcolor": "themecolor.live_lcd_bg"}

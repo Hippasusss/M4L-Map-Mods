@@ -126,12 +126,12 @@ ROOT_DELETE_IDS = set(
 
 NUMBOX_THEME_EXPRESSIONS = {
     "activebgcolor": "themecolor.live_lcd_bg",
-    "activeslidercolor": "themecolor.live_lcd_control_fg_alt",
-    "activetricolor": "themecolor.live_lcd_control_fg_alt",
-    "activetricolor2": "themecolor.live_lcd_control_fg_alt",
-    "bordercolor": "themecolor.live_control_fg",
-    "focusbordercolor": "themecolor.live_lcd_control_fg_alt",
-    "tricolor2": "themecolor.live_control_fg",
+    "activeslidercolor": "themecolor.live_lcd_control_fg",
+    "activetricolor": "themecolor.live_lcd_control_fg",
+    "activetricolor2": "themecolor.live_lcd_control_fg",
+    "bordercolor": "themecolor.live_lcd_control_fg",
+    "focusbordercolor": "themecolor.live_lcd_control_fg",
+    "tricolor2": "themecolor.live_lcd_control_fg",
 }
 CURVE_TEXT_THEME_EXPRESSION = "themecolor.live_lcd_control_fg"
 DIAL_THEME_EXPRESSIONS = {
