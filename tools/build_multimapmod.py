@@ -929,6 +929,22 @@ def cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id):
         "obj-66", "obj-49", "obj-50", "obj-51", "obj-53", "obj-69", "obj-27",
         "obj-280", "obj-281", "obj-282", "obj-283",
     })
+    # obj-30 banged the stored-id zl reg directly on every observer id change,
+    # bypassing the mapped-state gate. After a clear stored "id 0" leaked back
+    # into getParamInfo on the next map and reset the Map button to dark. The
+    # gate path via obj-40 updates the reg before emitting it.
+    mapping["lines"] = [
+        ln for ln in mapping["lines"]
+        if not (
+            ln["patchline"]["source"] == ["obj-30", 0]
+            and ln["patchline"]["destination"] == ["obj-16", 0]
+        )
+    ]
+    assert not any(
+        ln["patchline"]["source"] == ["obj-30", 0]
+        and ln["patchline"]["destination"] == ["obj-16", 0]
+        for ln in mapping["lines"]
+    )
     # obj-69 (t b b) only fed msg 0. via its first outlet after the legacy
     # obj-13 target was removed; wire the bang straight through.
     mapping["lines"].append(line("obj-62", 0, "obj-65", 0))
