@@ -3,7 +3,7 @@ inlets = 8;
 outlets = 7;
 
 // Per-slot mapping resolver for MultiMapMod.
-// Inputs (all merged into the single JS inlet):
+// Inputs (one per separate JS inlet):
 //   setindex <n>          slot number assigned by the root patcher
 //   state <n> <payload>   registry broadcast from the root hub
 //   mapid id <n>          freshly selected target (from patcher Map)
@@ -26,10 +26,11 @@ var lastTargetId = 0;
 var registryLoaded = false;
 var legacySeenId = 0;
 var armed = false;
+var suppressLateObserver = false;
+var restorePendingId = 0;
 
 var taskOwner = this;
 var retryTask = null;
-var bootTask = null;
 var mapTask = null;
 var obsTask = null;
 var rawTask = null;
@@ -40,7 +41,6 @@ var pendingRaw = null;
 var retryOn = false;
 var retryAttempts = 0;
 var retryMaxAttempts = 20;
-var bootArmed = false;
 
 function safeCall(name, fn, args) {
     try {
@@ -63,6 +63,7 @@ function armStateImpl(n) {
     var on = n > 0;
     if (on === armed) return;
     armed = on;
+    if (on) suppressLateObserver = false;
     if (on && slotIndex > 0) outlet(1, "mmmodarm", String(slotIndex));
 }
 function slotarmImpl(slot) {
@@ -138,20 +139,51 @@ function trackTaskTick() {
     }
 }
 function mapid() { safeCall("mapid", mapidImpl, [arrayfromargs(arguments)]); }
-function text() { scheduleRaw(arrayfromargs(arguments)); }
-function rawtext() { scheduleRaw(arrayfromargs(arguments)); }
+function queueTextArgs(a) {
+    if (!a || !a.length) return;
+    var raw = a;
+    if (String(a[0]) === "text") raw = a.slice(1);
+    if (!raw.length) return;
+    if (raw.length === 1 && String(raw[0]) === "Map" &&
+        !record && !displayOverrideShown && !displayLabel.length) return;
+    scheduleRaw(raw);
+}
+function text() { queueTextArgs(arrayfromargs(arguments)); }
+function handleObservedInput(n) {
+    n = Number(n);
+    if (n === 0) {
+        if (!record) {
+            lastObservedId = 0;
+            return;
+        }
+        scheduleObs(n);
+        return;
+    }
+    if (record && Number(record.id) === n && record.path && record.name) {
+        if (restorePendingId && restorePendingId === n) {
+            lastObservedId = n;
+            cancelRetry();
+            return;
+        }
+        if (lastObservedId === n && !retryOn) return;
+    }
+    scheduleObs(n);
+}
 function id(n) {
     if (inlet === 2) scheduleMap(n);
+    else if (inlet === 1) handleObservedInput(n);
     else scheduleObs(n);
 }
 function msg_int(n) {
     if (inlet === 7) { safeCall("arm", armStateImpl, [n]); return; }
     if (inlet === 2) scheduleMap(n);
+    else if (inlet === 1) handleObservedInput(n);
     else scheduleObs(n);
 }
 function msg_float(n) {
     if (inlet === 7) { safeCall("arm", armStateImpl, [n]); return; }
     if (inlet === 2) scheduleMap(n);
+    else if (inlet === 1) handleObservedInput(n);
     else scheduleObs(n);
 }
 function list() { safeCall("list in" + inlet, listImpl, [arrayfromargs(arguments)]); }
@@ -165,20 +197,15 @@ function tracks() { safeCall("tracks", scheduleTracks, []); }
 
 function setindexImpl(n) {
     slotIndex = Number(n);
-    if (!bootArmed && slotIndex > 0) {
-        bootArmed = true;
-        // The root pattr restore broadcasts the registry state to every
-        // slot shortly after load. Only query the hub as a single fallback
-        // if that broadcast has not arrived yet.
-        if (!bootTask) bootTask = new Task(bootFallback, taskOwner);
-        bootTask.interval = 400;
-        bootTask.repeat(1);
-    }
     var key = String(slotIndex);
     if (pendingStates.hasOwnProperty(key)) {
         var enc = pendingStates[key];
         delete pendingStates[key];
+        pendingStates = {};
         onHubState(enc);
+    } else {
+        // Any other slot's early state is irrelevant to this JS instance.
+        pendingStates = {};
     }
 }
 
@@ -193,12 +220,8 @@ function stateImpl(slot, enc) {
 }
 
 function mapidImpl(a) {
-    var n = extractId(a);
+    var n = parseIdArgs(a);
     if (n > 0) onNewMap(n);
-}
-
-function idImpl(n) {
-    onObserved(Number(n));
 }
 
 function parseIdArgs(a) {
@@ -208,9 +231,7 @@ function parseIdArgs(a) {
 }
 
 function dispatchTextArgs(a) {
-    if (!a || !a.length) return;
-    if (String(a[0]) === "text") scheduleRaw(a.slice(1));
-    else scheduleRaw(a);
+    queueTextArgs(a);
 }
 
 function dispatchStateArgs(a) {
@@ -229,7 +250,7 @@ function listImpl(a) {
     if (!a.length) return;
     switch (inlet) {
         case 0: dispatchTextArgs(a); break;
-        case 1: scheduleObs(parseIdArgs(a)); break;
+        case 1: handleObservedInput(parseIdArgs(a)); break;
         case 2: var n = parseIdArgs(a); if (n > 0) scheduleMap(n); break;
         case 3: onUserUnmap(); break;
         case 4: dispatchStateArgs(a); break;
@@ -243,17 +264,13 @@ function anythingImpl(a) {
     if (!a.length) return;
     switch (inlet) {
         case 0: dispatchTextArgs(a); break;
-        case 1: scheduleObs(parseIdArgs(a)); break;
+        case 1: handleObservedInput(parseIdArgs(a)); break;
         case 2: var n = parseIdArgs(a); if (n > 0) scheduleMap(n); break;
         case 4: dispatchStateArgs(a); break;
         case 5: dispatchIndexArgs(a); break;
         case 6: scheduleTracks(); break;
         case 7: armStateImpl(a[0]); break;
     }
-}
-
-function rawtextImpl(a) {
-    handleRawText(a);
 }
 
 // Tap of the raw getParamInfo display message. It is deferred into this JS
@@ -305,12 +322,6 @@ function handleRawText(a) {
 // Unmap button path (obj-14 -> t b -> bang)
 function bangImpl() {
     onUserUnmap();
-}
-
-function extractId(a) {
-    if (!a || !a.length) return 0;
-    if (String(a[0]) === "id" && a.length >= 2) return Number(a[1]);
-    return Number(a[0]);
 }
 
 // ---------------------------------------------------------------- hub I/O
@@ -537,9 +548,6 @@ function clearDisplay(showMap) {
 
 function onHubState(enc) {
     registryLoaded = true;
-    // The restore broadcast has arrived; no need for the deferred boot
-    // fallback query to fire later.
-    if (bootArmed && bootTask) bootTask.cancel();
     if (enc === "-") {
         // The registry has no record for this slot. If a legacy observer
         // already announced a target during this load, migrate it into the
@@ -557,22 +565,42 @@ function onHubState(enc) {
     try {
         var rec = JSON.parse(decodeURIComponent(enc));
         if (!rec || typeof rec !== "object") return;
-        record = rec;
-        if (Number(rec.id) > 0) lastTargetId = Number(rec.id);
-        legacySeenId = 0;
-        lastEmittedId = 0;
-        cancelRetry();
-        if (!attemptResolve()) {
-            clearDisplay();
-            startRetry();
-        } else {
-        }
+        restoreStoredMapping(rec);
     } catch (e) {
         post("MultiMapMod slot " + slotIndex + ": bad stored record: " + e + "\n");
     }
 }
 
+// Apply a persisted mapping immediately without blocking the load on LiveAPI
+// validation. The observer id confirmation cancels the deferred validation; a
+// 1-shot retry validates if confirmation never arrives (or clears a dead one).
+function restoreStoredMapping(rec) {
+    record = rec;
+    var id = Number(rec.id) || 0;
+    if (id > 0) lastTargetId = id;
+    legacySeenId = 0;
+    lastEmittedId = 0;
+    suppressLateObserver = false;
+    cancelRetry();
+    if (!(id > 0) || !rec.path || !rec.name) {
+        if (!attemptResolve()) {
+            clearDisplay();
+            startRetry();
+        }
+        return;
+    }
+    lastEmittedId = id;
+    lastObservedId = id;
+    applyDisplay(record, true);
+    startRetry(1, 400 + Math.min(Math.max(slotIndex, 1), 8) * 20);
+    restorePendingId = id;
+    outlet(0, "id", id);
+    reassertRemote(id);
+}
+
 function migrateLegacy(n) {
+    legacySeenId = 0;
+    suppressLateObserver = false;
     var migrated = metaFromId(n);
     record = migrated ? migrated : minimalRecord(n);
     lastTargetId = n;
@@ -590,19 +618,13 @@ function migrateLegacy(n) {
     }
 }
 
-function bootFallback() {
-    if (registryLoaded) return;
-    if (slotIndex > 0) outlet(1, "mmmodquery", String(slotIndex));
-    registryLoaded = true;
-    if (!record && legacySeenId > 0) migrateLegacy(legacySeenId);
-}
-
 // -------------------------------------------------------------- main events
 
 function onNewMap(n) {
     n = Number(n);
     if (!(n > 0)) return;
     lastTargetId = n;
+    suppressLateObserver = false;
     cancelRetry();
     var rec = metaFromId(n);
     record = rec ? rec : minimalRecord(n);
@@ -632,6 +654,10 @@ function onObserved(n) {
                 legacySeenId = n;
                 return;
             }
+            // Ignore a late positive observer notification from an earlier
+            // mapping after an explicit unmap; arming or hub restore re-enables
+            // migration.
+            if (suppressLateObserver && !armed) return;
             lastObservedId = n;
             migrateLegacy(n);
             return;
@@ -705,6 +731,8 @@ function onUserUnmap() {
     lastTargetId = 0;
     lastEmittedId = 0;
     lastObservedId = 0;
+    legacySeenId = 0;
+    suppressLateObserver = true;
     outlet(6, 0);
     clearDisplay(true);
     hubClear();
@@ -720,6 +748,7 @@ function clearLostMapping() {
     lastEmittedId = 0;
     lastObservedId = 0;
     legacySeenId = 0;
+    suppressLateObserver = true;
     clearDisplay(true);
     outlet(0, "id", 0);
     if (hadRecord) hubClear();
@@ -1081,15 +1110,20 @@ function resolveRecord(rec) {
     if (!rec) return null;
     var cand = null;
 
-    // 0. Cheapest path: the persistent id is alive at the exact same path.
-    // This covers unrelated track-list changes (add/remove elsewhere) without
-    // re-reading track/device child metadata.
-    cand = fastValidateRecord(rec);
-    if (cand) return cand;
-
-    // 1. Persistent id is still the same live object (path moved).
-    cand = metaFromId(rec.id);
-    if (cand && identityMatches(cand, rec)) return cand;
+    // 0./1. One LiveAPI lookup for the persistent id. If the path is
+    // unchanged, reuse cached metadata directly; if it moved, read metadata
+    // from the same API object instead of creating a second LiveAPI.
+    if (Number(rec.id) > 0) {
+        var idApi = apiFromId(rec.id);
+        if (idApi) {
+            var idPath = apiPath(idApi);
+            if (idPath && String(idPath) === String(rec.path)) {
+                return copyRecord(rec);
+            }
+            cand = metaFromApi(idApi, Number(rec.id), null);
+            if (cand && identityMatches(cand, rec)) return cand;
+        }
+    }
 
     // 2. Saved path still resolves to the same object (identity checked).
     if (rec.path) {
@@ -1180,6 +1214,7 @@ function startRetry(attempts, interval) {
     if (!record) return;
     if (!retryTask) retryTask = new Task(retryTick, taskOwner);
     retryTask.cancel();
+    restorePendingId = 0;
     retryMaxAttempts = Number(attempts) > 0 ? Number(attempts) : 20;
     retryAttempts = 0;
     retryTask.interval = Number(interval) > 0 ? Number(interval) : 500;
@@ -1189,10 +1224,21 @@ function startRetry(attempts, interval) {
 
 function cancelRetry() {
     if (retryTask) retryTask.cancel();
+    restorePendingId = 0;
     retryOn = false;
+}
+
+function cancelPendingIO() {
+    pendingMapId = 0;
+    pendingObsId = -1;
+    pendingRaw = null;
+    if (mapTask) mapTask.cancel();
+    if (obsTask) obsTask.cancel();
+    if (rawTask) rawTask.cancel();
 }
 
 function stopAll() {
     if (trackTask) trackTask.cancel();
+    cancelPendingIO();
     cancelRetry();
 }
