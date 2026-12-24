@@ -108,6 +108,9 @@ check("new map stores record", record && record.id === 400, true);
 check("new map hub save", findOut(1, function (m) { return m[1] === "m8modset" && m[2] === "1"; }), true);
 check("new map reasserts remote id", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
 check("new map emits custom label", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
+outbox = [];
+onNewMap(400);
+check("remap same custom label re-emits mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
 
 // A confirming observer echo for the already-known target must not trigger
 // another remote reassert or display update.
@@ -181,6 +184,8 @@ onUserUnmap();
 check("unmap clears record", record, null);
 check("unmap clears hub", findOut(1, function (m) { return m[1] === "m8modclear" && m[2] === "2"; }), true);
 check("unmap clears formatter label", findOut(3, function (m) { return m[1] === "custom" && m[2] === ""; }), true);
+check("unmap resets state text Map", findOut(2, function (m) { return m[1] === "text" && m[2] === "Map"; }), true);
+check("unmap resets bare text Map", findOut(4, function (m) { return m[1] === "Map"; }), true);
 
 // ------------------------------------- new mapping display fixes
 // Generic parameters have no custom label; the direct new-map update must
@@ -198,6 +203,10 @@ slotIndex = 4;
 outbox = [];
 onNewMap(502);
 check("long raw name truncates like stringFormat", findOut(2, function (m) { return m[1] === "text" && m[2] === "Long Para..."; }), true);
+outbox = [];
+onNewMap(502);
+check("remap same raw target re-emits mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Long Para..."; }), true);
+check("remap same raw target re-emits display", findOut(4, function (m) { return m[1] === "Long Para..."; }), true);
 
 // If metadata lookup fails on a fresh map, the observer confirmation echo
 // must not cancel the retry; once the object is available the retry resolves
@@ -226,6 +235,31 @@ check("legacy migration stores record", record && record.id === 501 && record.na
 check("legacy migration hub save", findOut(1, function (m) { return m[1] === "m8modset" && m[2] === "6"; }), true);
 check("legacy migration reasserts remote", findOut(5, function (m) { return m[1] === "id" && m[2] === 501; }), true);
 check("legacy migration drives mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Frequency"; }), true);
+
+// ------------------------------------------------ arm mutual exclusion
+slotIndex = 7;
+armed = false;
+inlet = 7;
+outbox = [];
+msg_int(1);
+check("Map int on inlet 7 arms slot", armed === true, true);
+check("arming slot broadcasts arm request", findOut(1, function (m) { return m[1] === "m8modarm" && m[2] === "7"; }), true);
+inlet = 0;
+outbox = [];
+slotarm(7);
+check("own arm broadcast keeps slot armed", armed === true && outbox.length === 0, true);
+slotarm(2);
+check("other arm broadcast disarms slot", armed === false, true);
+check("disarm sends Map off on outlet 6", outbox.some(function (m) { return m[0] === 6 && Number(m[1]) === 0; }), true);
+outbox = [];
+slotarm(3);
+check("unarmed slot ignores other arm", outbox.length === 0, true);
+armStateImpl(1);
+outbox = [];
+inlet = 7;
+msg_int(0);
+inlet = 0;
+check("Map off clears armed flag", armed === false && outbox.length === 0, true);
 
 print("Passed " + passed + ", failed " + failed);
 if (failed > 0) throw new Error(failed + " recovery test(s) failed");

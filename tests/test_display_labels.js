@@ -246,5 +246,15 @@ check("applyDisplay text outlet", outbox.length === 3 &&
 check("applyDisplay bare outlet", outbox.length === 3 &&
     outbox[2][0] === 4 && outbox[2][1] === "4-Audio | Vol", true);
 
+outbox = [];
+applyDisplay(volRec);
+check("applyDisplay dedupes unchanged label", outbox.length, 0);
+outbox = [];
+applyDisplay(volRec, true);
+check("applyDisplay force refreshes mapped state", outbox.length === 3 &&
+    outbox[0][0] === 3 && outbox[0][1] === "custom" && outbox[0][2] === "4-Audio | Vol" &&
+    outbox[1][0] === 2 && outbox[1][1] === "text" && outbox[1][2] === "4-Audio | Vol" &&
+    outbox[2][0] === 4 && outbox[2][1] === "4-Audio | Vol", true);
+
 print("Passed " + passed + ", failed " + failed);
 if (failed > 0) throw new Error(failed + " display label test(s) failed");

@@ -70,5 +70,11 @@ check("load restores slot 4", outbox.filter(function (m) {
     return m[0] === 1 && m[2] === "4";
 })[0][3] !== "-", true);
 
+// Map-button arming: hub broadcasts the armed slot to every MapButton.
+outbox = [];
+m8modarm("2");
+check("arm request broadcasts slotarm", outbox.length === 1 &&
+    outbox[0][0] === 1 && outbox[0][1] === "slotarm" && outbox[0][2] === "2", true);
+
 print("Passed " + passed + ", failed " + failed);
 if (failed > 0) throw new Error(failed + " hub test(s) failed");

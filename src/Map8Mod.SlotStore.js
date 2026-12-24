@@ -1,6 +1,6 @@
 autowatch = 1;
-inlets = 7;
-outlets = 6;
+inlets = 8;
+outlets = 7;
 
 // Per-slot mapping resolver for Map8Mod.
 // Inputs (all merged into the single JS inlet):
@@ -10,10 +10,12 @@ outlets = 6;
 //   id <n>                current/observed target (from live.observer)
 //   bang                  user pressed X / Unmap (or track list changed on inlet 6)
 //   tracks bang           root track-list observer broadcast (inlet 6)
+//   Map button state      0/1 arm state from the Map live.text (inlet 7)
 // Outputs:
 //   outlet 0: "id <n>"    target id for live.observer's right inlet
-//   outlet 1: hub commands (set / clear)
+//   outlet 1: hub commands (set / clear / arm)
 //   outlet 5: "id <n>"    direct non-zero target reassert for live.remote~
+//   outlet 6: 0           disarm this slot's Map button when another slot arms
 
 var slotIndex = 0;
 var record = null;
@@ -23,6 +25,7 @@ var lastObservedId = 0;
 var lastTargetId = 0;
 var registryLoaded = false;
 var legacySeenId = 0;
+var armed = false;
 
 var taskOwner = this;
 var retryTask = null;
@@ -48,11 +51,26 @@ function safeCall(name, fn, args) {
     }
 }
 
-// Seven separate inlets (left to right):
+// Eight separate inlets (left to right):
 //   0 raw getParamInfo text, 1 live.observer output, 2 patcher Map output,
-//   3 unmap bang, 4 hub state, 5 slot index, 6 root track-list broadcast.
+//   3 unmap bang, 4 hub state, 5 slot index, 6 root track-list broadcast,
+//   7 Map button arm state.
 function setindex(n) { safeCall("setindex", setindexImpl, [n]); }
 function state(slot, enc) { safeCall("state", stateImpl, [slot, enc]); }
+function slotarm(slot) { safeCall("slotarm", slotarmImpl, [slot]); }
+function armStateImpl(n) {
+    n = Number(n);
+    var on = n > 0;
+    if (on === armed) return;
+    armed = on;
+    if (on && slotIndex > 0) outlet(1, "m8modarm", String(slotIndex));
+}
+function slotarmImpl(slot) {
+    if (Number(slot) === Number(slotIndex)) return;
+    if (!armed) return;
+    armed = false;
+    outlet(6, 0);
+}
 function scheduleMap(n) {
     pendingMapId = Number(n);
     if (!mapTask) mapTask = new Task(mapTaskTick, taskOwner);
@@ -127,10 +145,12 @@ function id(n) {
     else scheduleObs(n);
 }
 function msg_int(n) {
+    if (inlet === 7) { safeCall("arm", armStateImpl, [n]); return; }
     if (inlet === 2) scheduleMap(n);
     else scheduleObs(n);
 }
 function msg_float(n) {
+    if (inlet === 7) { safeCall("arm", armStateImpl, [n]); return; }
     if (inlet === 2) scheduleMap(n);
     else scheduleObs(n);
 }
@@ -138,6 +158,7 @@ function list() { safeCall("list in" + inlet, listImpl, [arrayfromargs(arguments
 function anything() { safeCall("anything in" + inlet, anythingImpl, [arrayfromargs(arguments)]); }
 function bang() {
     if (inlet === 6) safeCall("tracks", scheduleTracks, []);
+    else if (inlet === 7) safeCall("arm", armStateImpl, [1]);
     else safeCall("bang", bangImpl, []);
 }
 function tracks() { safeCall("tracks", scheduleTracks, []); }
@@ -214,6 +235,7 @@ function listImpl(a) {
         case 4: dispatchStateArgs(a); break;
         case 5: dispatchIndexArgs(a); break;
         case 6: scheduleTracks(); break;
+        case 7: armStateImpl(a[0]); break;
     }
 }
 
@@ -226,6 +248,7 @@ function anythingImpl(a) {
         case 4: dispatchStateArgs(a); break;
         case 5: dispatchIndexArgs(a); break;
         case 6: scheduleTracks(); break;
+        case 7: armStateImpl(a[0]); break;
     }
 }
 
@@ -458,7 +481,7 @@ function resetDisplayOverride() {
     displayLabel = "";
 }
 
-function sendRawDisplay(rec) {
+function sendRawDisplay(rec, force) {
     if (!rec) {
         lastDisplayShown = "";
         return;
@@ -468,7 +491,7 @@ function sendRawDisplay(rec) {
         lastDisplayShown = "";
         return;
     }
-    if (text === lastDisplayShown) return;
+    if (!force && text === lastDisplayShown) return;
     lastDisplayShown = text;
     // Drive both the mapped-state colour branch (outlet 2 -> obj-15) and the
     // display/X-visibility chain (outlet 4 -> p Mapping outlet 2) directly.
@@ -476,11 +499,11 @@ function sendRawDisplay(rec) {
     outlet(4, text);
 }
 
-function applyDisplay(rec) {
+function applyDisplay(rec, force) {
     var label = computeDisplayLabel(rec);
     if (label) {
         var s = String(label);
-        if (!displayOverrideShown || s !== displayLabel) {
+        if (force || !displayOverrideShown || s !== displayLabel) {
             displayLabel = s;
             displayOverrideShown = true;
             lastDisplayShown = s;
@@ -491,7 +514,7 @@ function applyDisplay(rec) {
         }
     } else {
         resetDisplayOverride();
-        sendRawDisplay(rec);
+        sendRawDisplay(rec, force);
     }
 }
 
@@ -517,7 +540,7 @@ function onHubState(enc) {
         // new registry. If a local migration already happened, re-send it.
         if (record) {
             hubSet(record);
-            applyDisplay(record);
+            applyDisplay(record, true);
         } else if (legacySeenId > 0) {
             migrateLegacy(legacySeenId);
         } else {
@@ -553,7 +576,7 @@ function migrateLegacy(n) {
     reassertRemote(n);
     if (migrated) {
         cancelRetry();
-        applyDisplay(record);
+        applyDisplay(record, true);
     } else {
         clearDisplay();
         startRetry();
@@ -580,7 +603,7 @@ function onNewMap(n) {
     legacySeenId = 0;
     hubSet(record);
     reassertRemote(n);
-    if (rec) applyDisplay(record); else clearDisplay();
+    if (rec) applyDisplay(record, true); else clearDisplay(true);
     lastEmittedId = n; // the legacy observer path already received this id
     lastObservedId = n; // skip the duplicate observer confirmation echo
     if (!rec) startRetry();
@@ -633,9 +656,9 @@ function onObserved(n) {
                 reassertRemote(n);
                 cancelRetry();
                 if (adopted) {
-                    applyDisplay(record);
+                    applyDisplay(record, true);
                 } else {
-                    clearDisplay();
+                    clearDisplay(true);
                     startRetry();
                 }
             }
@@ -661,7 +684,7 @@ function onUserUnmap() {
     lastTargetId = 0;
     lastEmittedId = 0;
     lastObservedId = 0;
-    clearDisplay();
+    clearDisplay(true);
     hubClear();
 }
 
@@ -1103,8 +1126,8 @@ function attemptResolve(force) {
             " trackId=" + res.trackId + " path=" + res.path + "\n");
     }
     if (changed) hubSet(record);
-    applyDisplay(record);
     var idChanged = lastEmittedId !== Number(res.id);
+    applyDisplay(record, idChanged);
     if (idChanged) {
         lastEmittedId = Number(res.id);
         lastObservedId = Number(res.id);

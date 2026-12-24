@@ -21,6 +21,7 @@ function list() {
 function m8modquery(slot) { sendSlot(String(slot)); }
 function m8modset(slot, enc) { setSlot(String(slot), String(enc)); }
 function m8modclear(slot) { clearSlot(String(slot)); }
+function m8modarm(slot) { broadcastArm(String(slot)); }
 
 function anything() {
     var a = arrayfromargs(arguments);
@@ -42,6 +43,8 @@ function anything() {
         clearSlot(String(a[0]));
     } else if ((cmd === "m8modquery" || cmd === "query") && a.length >= 1) {
         sendSlot(String(a[0]));
+    } else if ((cmd === "m8modarm" || cmd === "arm") && a.length >= 1) {
+        broadcastArm(String(a[0]));
     } else if (cmd === "queryall") {
         broadcastAll();
     }
@@ -78,6 +81,10 @@ function sendSlot(slot) {
 
 function broadcastAll() {
     for (var i = 1; i <= 8; i++) sendSlot(String(i));
+}
+
+function broadcastArm(slot) {
+    outlet(1, "slotarm", String(slot));
 }
 
 function save() {
