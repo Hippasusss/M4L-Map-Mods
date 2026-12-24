@@ -24,12 +24,13 @@ var lastTargetId = 0;
 var registryLoaded = false;
 var legacySeenId = 0;
 
-var retryTask = new Task(retryTick, this);
-var bootTask = new Task(bootFallback, this);
-var mapTask = new Task(mapTaskTick, this);
-var obsTask = new Task(obsTaskTick, this);
-var rawTask = new Task(rawTaskTick, this);
-var trackTask = new Task(trackTaskTick, this);
+var taskOwner = this;
+var retryTask = null;
+var bootTask = null;
+var mapTask = null;
+var obsTask = null;
+var rawTask = null;
+var trackTask = null;
 var pendingMapId = 0;
 var pendingObsId = -1;
 var pendingRaw = null;
@@ -54,18 +55,21 @@ function setindex(n) { safeCall("setindex", setindexImpl, [n]); }
 function state(slot, enc) { safeCall("state", stateImpl, [slot, enc]); }
 function scheduleMap(n) {
     pendingMapId = Number(n);
+    if (!mapTask) mapTask = new Task(mapTaskTick, taskOwner);
     mapTask.cancel();
     mapTask.interval = 30;
     mapTask.repeat(1);
 }
 function scheduleObs(n) {
     pendingObsId = Number(n);
+    if (!obsTask) obsTask = new Task(obsTaskTick, taskOwner);
     obsTask.cancel();
     obsTask.interval = 30;
     obsTask.repeat(1);
 }
 function scheduleRaw(a) {
     pendingRaw = a;
+    if (!rawTask) rawTask = new Task(rawTaskTick, taskOwner);
     rawTask.cancel();
     rawTask.interval = 10;
     rawTask.repeat(1);
@@ -75,6 +79,7 @@ function scheduleRaw(a) {
 // Ignore initial startup notifications until the registry restore is done.
 function scheduleTracks() {
     if (!record || !registryLoaded) return;
+    if (!trackTask) trackTask = new Task(trackTaskTick, taskOwner);
     trackTask.cancel();
     trackTask.interval = 150;
     trackTask.repeat(1);
@@ -144,6 +149,7 @@ function setindexImpl(n) {
         // The root pattr restore broadcasts the registry state to every
         // slot shortly after load. Only query the hub as a single fallback
         // if that broadcast has not arrived yet.
+        if (!bootTask) bootTask = new Task(bootFallback, taskOwner);
         bootTask.interval = 400;
         bootTask.repeat(1);
     }
@@ -468,7 +474,7 @@ function onHubState(enc) {
     registryLoaded = true;
     // The restore broadcast has arrived; no need for the deferred boot
     // fallback query to fire later.
-    if (bootArmed) bootTask.cancel();
+    if (bootArmed && bootTask) bootTask.cancel();
     if (enc === "-") {
         // The registry has no record for this slot. If a legacy observer
         // already announced a target during this load, migrate it into the
@@ -1087,6 +1093,7 @@ function retryTick() {
 
 function startRetry(attempts, interval) {
     if (!record) return;
+    if (!retryTask) retryTask = new Task(retryTick, taskOwner);
     retryTask.cancel();
     retryMaxAttempts = Number(attempts) > 0 ? Number(attempts) : 20;
     retryAttempts = 0;
@@ -1096,11 +1103,11 @@ function startRetry(attempts, interval) {
 }
 
 function cancelRetry() {
-    retryTask.cancel();
+    if (retryTask) retryTask.cancel();
     retryOn = false;
 }
 
 function stopAll() {
-    trackTask.cancel();
+    if (trackTask) trackTask.cancel();
     cancelRetry();
 }
