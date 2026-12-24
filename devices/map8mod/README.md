@@ -1,0 +1,22 @@
+# Map8Mod
+
+Map8Mod is an improved version of Ableton Live's Map8 device.
+
+The standard Map8 is buggy when you move or reorder tracks. Mappings can get lost, stop responding, or show the wrong names. Map8Mod fixes that: you can reorder your tracks and your mappings keep working and stay correctly labelled. If you delete a mapped track, the slot clears itself instead of getting stuck.
+
+It also follows Ableton's colour scheme and theme, so it looks at home in Live and matches the look of devices like Envelope Follower.
+
+## What's better
+
+- Mappings survive track reordering and keep controlling the right parameters.
+- Clearer mapping labels: track volume shows as `Track Name | Vol`, speaker on as `Track Name | Off`, sends as `Track Name | SndA`, `SndB`, etc., and pan as `Track Name | pan`.
+- The Unmap button only appears when a mapping exists and clears the mapping in one click.
+- A cleaner, always-open layout with no Bypass row numbers, column titles or collapse button, and matching Live theme colours.
+
+## Install
+
+Copy `dist/Map8Mod.amxd` into:
+
+`~/Music/Ableton/User Library/Max Audio Effect/Control Devices/`
+
+Then reload your Live Set, or remove and re-add Map8Mod from **Max Audio Effect > Control Devices** in Live's browser.
