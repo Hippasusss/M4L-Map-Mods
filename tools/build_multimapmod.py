@@ -928,23 +928,10 @@ def cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id):
         "obj-52", "obj-41", "obj-56", "obj-13", "obj-54", "obj-55", "obj-64",
         "obj-66", "obj-49", "obj-50", "obj-51", "obj-53", "obj-69", "obj-27",
         "obj-280", "obj-281", "obj-282", "obj-283",
+        # Dead after the mapped-state gate fix: obj-30 only banged obj-16 and
+        # is no longer connected to anything.
+        "obj-30",
     })
-    # obj-30 banged the stored-id zl reg directly on every observer id change,
-    # bypassing the mapped-state gate. After a clear stored "id 0" leaked back
-    # into getParamInfo on the next map and reset the Map button to dark. The
-    # gate path via obj-40 updates the reg before emitting it.
-    mapping["lines"] = [
-        ln for ln in mapping["lines"]
-        if not (
-            ln["patchline"]["source"] == ["obj-30", 0]
-            and ln["patchline"]["destination"] == ["obj-16", 0]
-        )
-    ]
-    assert not any(
-        ln["patchline"]["source"] == ["obj-30", 0]
-        and ln["patchline"]["destination"] == ["obj-16", 0]
-        for ln in mapping["lines"]
-    )
     # obj-69 (t b b) only fed msg 0. via its first outlet after the legacy
     # obj-13 target was removed; wire the bang straight through.
     mapping["lines"].append(line("obj-62", 0, "obj-65", 0))
@@ -1099,31 +1086,36 @@ def apply_mapbutton_layout(mp, aliases=None):
         if any(h["box"].get("id") == bid for h in mp["boxes"]):
             top_box(mp, bid)["patching_rect"] = list(rect)
 
-    routing = layout.get("line_routing", {}).get("", {})
-    for ln in mp.get("lines", []):
-        pl = ln["patchline"]
-        pl.pop("midpoints", None)
-        pl.pop("order", None)
-    if routing:
+    def local_key(key):
+        src, dst = key.split("->")
+        src0, src1 = src.split(":")
+        dst0, dst1 = dst.split(":")
+        return f"{local(src0)}:{src1}->{local(dst0)}:{dst1}"
+
+    for path, routing in layout.get("line_routing", {}).items():
+        if path == "":
+            patcher = mp
+        else:
+            patcher = find_box_by_text(mp, path)["patcher"]
+        lines = patcher.get("lines", [])
+        for ln in lines:
+            pl = ln["patchline"]
+            pl.pop("midpoints", None)
+            pl.pop("order", None)
+        if not routing:
+            continue
         lines_by_key = {}
-        for ln in mp.get("lines", []):
+        for ln in lines:
             pl = ln["patchline"]
             key = (
                 f"{pl['source'][0]}:{pl['source'][1]}->"
                 f"{pl['destination'][0]}:{pl['destination'][1]}"
             )
-            assert key not in lines_by_key, key
+            assert key not in lines_by_key, (path, key)
             lines_by_key[key] = pl
-
-        def local_key(key):
-            src, dst = key.split("->")
-            src0, src1 = src.split(":")
-            dst0, dst1 = dst.split(":")
-            return f"{local(src0)}:{src1}->{local(dst0)}:{dst1}"
-
         mapped = {local_key(key): attrs for key, attrs in routing.items()}
         missing = sorted(set(mapped) - set(lines_by_key))
-        assert not missing, missing
+        assert not missing, (path, missing)
         for key, attrs in mapped.items():
             pl = lines_by_key[key]
             if "midpoints" in attrs:
@@ -1151,34 +1143,36 @@ def verify_mapbutton_layout(mp, aliases=None):
         if any(h["box"].get("id") == bid for h in mp["boxes"]):
             assert top_box(mp, bid)["patching_rect"] == rect, bid
 
-    routing = layout.get("line_routing", {}).get("", {})
     def local_key(key):
         src, dst = key.split("->")
         src0, src1 = src.split(":")
         dst0, dst1 = dst.split(":")
         return f"{local(src0)}:{src1}->{local(dst0)}:{dst1}"
-    expected = {local_key(key): attrs for key, attrs in routing.items()}
-    lines_by_key = {}
-    for ln in mp.get("lines", []):
-        pl = ln["patchline"]
-        key = (
-            f"{pl['source'][0]}:{pl['source'][1]}->"
-            f"{pl['destination'][0]}:{pl['destination'][1]}"
-        )
-        lines_by_key[key] = pl
-    for key, attrs in expected.items():
-        pl = lines_by_key[key]
-        if "midpoints" in attrs:
-            assert pl.get("midpoints") == attrs["midpoints"], (key, "midpoints")
-        else:
-            assert "midpoints" not in pl, (key, "stale midpoints")
-        if "order" in attrs:
-            assert pl.get("order") == attrs["order"], (key, "order")
-        else:
-            assert "order" not in pl, (key, "stale order")
-    for key, pl in lines_by_key.items():
-        if key not in expected:
-            assert "midpoints" not in pl and "order" not in pl, (key, "stale routing")
+
+    for path, routing in layout.get("line_routing", {}).items():
+        patcher = mp if path == "" else find_box_by_text(mp, path)["patcher"]
+        expected = {local_key(key): attrs for key, attrs in routing.items()}
+        lines_by_key = {}
+        for ln in patcher.get("lines", []):
+            pl = ln["patchline"]
+            key = (
+                f"{pl['source'][0]}:{pl['source'][1]}->"
+                f"{pl['destination'][0]}:{pl['destination'][1]}"
+            )
+            lines_by_key[key] = pl
+        for key, attrs in expected.items():
+            pl = lines_by_key[key]
+            if "midpoints" in attrs:
+                assert pl.get("midpoints") == attrs["midpoints"], (path, key, "midpoints")
+            else:
+                assert "midpoints" not in pl, (path, key, "stale midpoints")
+            if "order" in attrs:
+                assert pl.get("order") == attrs["order"], (path, key, "order")
+            else:
+                assert "order" not in pl, (path, key, "stale order")
+        for key, pl in lines_by_key.items():
+            if key not in expected:
+                assert "midpoints" not in pl and "order" not in pl, (path, key, "stale routing")
 
 
 def main() -> int:
