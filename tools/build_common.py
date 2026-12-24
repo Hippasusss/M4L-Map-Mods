@@ -405,3 +405,221 @@ def remove_patcher_boxes(patcher, ids):
         assert pl["destination"][0] in remaining, pl
 
 
+
+
+DETAILS_CLEAR = [0.0, 0.0, 0.0, 0.0]
+DETAILS_DARK = [0.09411764705882353, 0.09411764705882353, 0.09411764705882353, 1.0]
+DETAILS_THEME_EXPR = "themecolor.live_lcd_bg"
+
+
+def _fmt_num(v):
+    return f"{float(v):.6f}".rstrip("0").rstrip(".")
+
+
+def add_details_collapse_ui(
+    rp,
+    alloc,
+    allocated,
+    *,
+    live_this_id,
+    panel_id,
+    panel_expanded,
+    panel_collapsed,
+    device_width_expanded,
+    device_width_collapsed,
+    toggle_presentation_rect,
+    toggle_patching_rect=None,
+    origin_x=1120.0,
+    origin_y=-120.0,
+):
+    """Add the Show/Hide details toggle, persistence, and resize messages."""
+    row = 0
+
+    def take(w, h=20.0):
+        nonlocal row
+        bid = alloc.take()
+        allocated.append(bid)
+        rect = [origin_x, origin_y + row * 26.0, w, h]
+        row += 1
+        return bid, rect
+
+    toggle_id, toggle_rect = take(44.0, 15.0)
+    if toggle_patching_rect is not None:
+        toggle_rect = list(toggle_patching_rect)
+    toggle_color_attrs = (
+        "activebgcolor", "activebgoncolor", "activetextcolor",
+        "activetextoncolor", "bgcolor", "bgoncolor", "bordercolor",
+        "focusbordercolor", "textcolor", "textoffcolor",
+    )
+    toggle_attrs = {
+        attr: {"expression": DETAILS_THEME_EXPR} for attr in toggle_color_attrs
+    }
+    toggle_attrs["valueof"] = {
+        "parameter_enum": ["val1", "val2"],
+        "parameter_longname": "Map Details",
+        "parameter_mmax": 1,
+        "parameter_modmode": 0,
+        "parameter_shortname": "Map Details",
+        "parameter_type": 2,
+    }
+    toggle_box = {
+        "box": {
+            "annotation": "Show or hide the mapping range and curve controls.",
+            "id": toggle_id,
+            "maxclass": "live.text",
+            "numinlets": 1,
+            "numoutlets": 2,
+            "outlettype": ["", ""],
+            "parameter_enable": 1,
+            "patching_rect": toggle_rect,
+            "presentation": 1,
+            "presentation_rect": list(toggle_presentation_rect),
+            "saved_attribute_attributes": toggle_attrs,
+            "text": "Hide",
+            "texton": "Show",
+            "varname": "Map Details",
+        }
+    }
+    for attr in toggle_color_attrs:
+        toggle_box["box"][attr] = list(DETAILS_DARK)
+
+    pattr_id, pattr_rect = take(280.0)
+    pattr_box = newobj(
+        pattr_id,
+        "pattr mapmods_collapsed @invisible 1 @thru 0 @autorestore 0",
+        pattr_rect,
+        1,
+        3,
+        ["", "", ""],
+    )
+    pattr_box["box"]["restore"] = ["set", 0]
+    pattr_box["box"]["saved_object_attributes"] = {"parameter_enable": 0}
+    pattr_box["box"]["varname"] = "mapmods_collapsed"
+
+    route_id, route_rect = take(90.0)
+    route_box = newobj(route_id, "route set", route_rect, 1, 2, ["", ""])
+
+    sel_id, sel_rect = take(90.0)
+    sel_box = newobj(sel_id, "sel 0 1", sel_rect, 3, 3, ["bang", "bang", ""])
+
+    set_id, set_rect = take(90.0)
+    set_box = newmsg(set_id, "set $1", set_rect)
+
+    send_id, send_rect = take(180.0)
+    send_box = newobj(send_id, "s ---mapmods_details", send_rect, 1, 0, [])
+
+    def panel_msg(bid, rect, panel_rect):
+        x, y, w, h = panel_rect
+        return newmsg(
+            bid,
+            f"presentation_rect {_fmt_num(x)} {_fmt_num(y)} {_fmt_num(w)} {_fmt_num(h)}",
+            rect,
+        )
+
+    p_exp_id, p_exp_rect = take(300.0)
+    panel_exp_box = panel_msg(p_exp_id, p_exp_rect, panel_expanded)
+    p_col_id, p_col_rect = take(300.0)
+    panel_col_box = panel_msg(p_col_id, p_col_rect, panel_collapsed)
+
+    w_exp_id, w_exp_rect = take(140.0)
+    width_exp_box = newmsg(w_exp_id, f"setwidth {int(device_width_expanded)}", w_exp_rect)
+    w_col_id, w_col_rect = take(140.0)
+    width_col_box = newmsg(w_col_id, f"setwidth {int(device_width_collapsed)}", w_col_rect)
+
+    rp["boxes"].extend([
+        toggle_box,
+        pattr_box,
+        route_box,
+        sel_box,
+        set_box,
+        send_box,
+        panel_exp_box,
+        panel_col_box,
+        width_exp_box,
+        width_col_box,
+    ])
+    rp["lines"].extend([
+        line(live_this_id, 0, pattr_id, 0),
+        line(pattr_id, 0, route_id, 0),
+        line(route_id, 0, toggle_id, 0),
+        line(route_id, 0, sel_id, 0),
+        line(toggle_id, 0, sel_id, 0),
+        line(toggle_id, 0, set_id, 0),
+        line(set_id, 0, pattr_id, 0),
+        line(sel_id, 0, p_exp_id, 0),
+        line(p_exp_id, 0, panel_id, 0),
+        line(sel_id, 0, w_exp_id, 0),
+        line(w_exp_id, 0, live_this_id, 0),
+        line(sel_id, 1, p_col_id, 0),
+        line(p_col_id, 0, panel_id, 0),
+        line(sel_id, 1, w_col_id, 0),
+        line(w_col_id, 0, live_this_id, 0),
+        line(sel_id, 0, send_id, 0),
+        line(sel_id, 1, send_id, 0),
+    ])
+    return {
+        "toggle": toggle_id,
+        "pattr": pattr_id,
+        "route": route_id,
+        "sel": sel_id,
+        "set": set_id,
+        "send": send_id,
+        "panel_expanded": p_exp_id,
+        "panel_collapsed": p_col_id,
+        "width_expanded": w_exp_id,
+        "width_collapsed": w_col_id,
+    }
+
+
+def add_mapbutton_details_filter(
+    mp,
+    alloc,
+    allocated,
+    *,
+    numbox_ids=("obj-20", "obj-26"),
+    origin_x=1120.0,
+    origin_y=-120.0,
+):
+    """Receive the details show/hide state inside each MapButton subpatcher."""
+    row = 0
+
+    def take(text, w, h=20.0, msg=False):
+        nonlocal row
+        bid = alloc.take()
+        allocated.append(bid)
+        rect = [origin_x, origin_y + row * 26.0, w, h]
+        row += 1
+        if msg:
+            return bid, newmsg(bid, text, rect)
+        return bid, newobj(bid, text, rect)
+
+    recv_id, recv_box = take("r ---mapmods_details", 180.0)
+    sel_id, sel_box = take("sel 0 1", 80.0)
+    sel_box["box"]["numinlets"] = 3
+    sel_box["box"]["numoutlets"] = 3
+    sel_box["box"]["outlettype"] = ["bang", "bang", ""]
+
+    hide0_id, hide0_box = take("hidden 0", 90.0, msg=True)
+    ign0_id, ign0_box = take("ignoreclick 0", 110.0, msg=True)
+    hide1_id, hide1_box = take("hidden 1", 90.0, msg=True)
+    ign1_id, ign1_box = take("ignoreclick 1", 110.0, msg=True)
+
+    mp["boxes"].extend([
+        recv_box, sel_box,
+        hide0_box, ign0_box, hide1_box, ign1_box,
+    ])
+    mp["lines"].append(line(recv_id, 0, sel_id, 0))
+    for out, hide_id, ign_id in ((0, hide0_id, ign0_id), (1, hide1_id, ign1_id)):
+        mp["lines"].append(line(sel_id, out, hide_id, 0))
+        mp["lines"].append(line(sel_id, out, ign_id, 0))
+        for nid in numbox_ids:
+            mp["lines"].append(line(hide_id, 0, nid, 0))
+            mp["lines"].append(line(ign_id, 0, nid, 0))
+    return {
+        "receive": recv_id,
+        "sel": sel_id,
+        "hide0": hide0_id,
+        "ignore0": ign0_id,
+        "hide1": hide1_id,
+        "ignore1": ign1_id,
+    }

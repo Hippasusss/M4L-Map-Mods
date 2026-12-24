@@ -50,6 +50,8 @@ from build_common import (
     iter_boxes,
     apply_mapbutton_layout,
     verify_mapbutton_layout,
+    add_details_collapse_ui,
+    add_mapbutton_details_filter,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1051,6 +1053,24 @@ def main() -> int:
     # apply presentation + new patching layout, then add group panels
     apply_user_layout(rp)
     group_panel_ids = add_group_panels(rp, root_alloc, ids_allocated)
+    panel_rect_expanded = list(top_box(rp, "obj-7")["presentation_rect"])
+    panel_rect_collapsed = [
+        panel_rect_expanded[0], panel_rect_expanded[1],
+        171.0 - panel_rect_expanded[0], panel_rect_expanded[3],
+    ]
+    collapse_ids = add_details_collapse_ui(
+        rp, root_alloc, ids_allocated,
+        live_this_id="obj-27",
+        panel_id="obj-7",
+        panel_expanded=panel_rect_expanded,
+        panel_collapsed=panel_rect_collapsed,
+        device_width_expanded=296,
+        device_width_collapsed=172,
+        toggle_presentation_rect=[
+            69.09091114997864, 4.181818306446075,
+            80.18182057142258, 9.818182110786438,
+        ],
+    )
 
     # sanity on root expected wires
     root_cords = cord_set(rp["lines"])
@@ -1435,6 +1455,9 @@ def main() -> int:
     recolour_mapbutton(mp)
     apply_theme_dynamic_root(rp)
     apply_theme_dynamic_mapbutton(mp)
+    mapbutton_collapse_ids = add_mapbutton_details_filter(
+        mp, bp_alloc, ids_allocated,
+    )
     finalize_user_layout(rp)
 
     # =====================================================================
@@ -1667,7 +1690,7 @@ def main() -> int:
         for h in rrp["boxes"]
         if h["box"]["id"] not in panel_id_set and h["box"]["id"] != "obj-7"
     ]
-    assert len(visible_root) == 49, len(visible_root)
+    assert len(visible_root) == 59, len(visible_root)
     for i in range(len(visible_root)):
         for j in range(i + 1, len(visible_root)):
             assert not rects_overlap(visible_root[i][1], visible_root[j][1]), (

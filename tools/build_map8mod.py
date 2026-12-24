@@ -48,6 +48,8 @@ from build_common import (
     iter_boxes,
     apply_mapbutton_layout,
     verify_mapbutton_layout,
+    add_details_collapse_ui,
+    add_mapbutton_details_filter,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1037,6 +1039,31 @@ def main() -> int:
     apply_theme_dynamic_root(rp)
     apply_user_layout(rp)
     group_panel_ids = replicate_control_sets(rp, root_alloc, ids_allocated)
+    panel_rect_expanded = list(top_box(rp, "obj-7")["presentation_rect"])
+    panel_rect_collapsed = [
+        panel_rect_expanded[0], panel_rect_expanded[1],
+        183.0 - panel_rect_expanded[0], panel_rect_expanded[3],
+    ]
+    collapse_ids = add_details_collapse_ui(
+        rp, root_alloc, ids_allocated,
+        live_this_id="obj-40",
+        panel_id="obj-7",
+        panel_expanded=panel_rect_expanded,
+        panel_collapsed=panel_rect_collapsed,
+        device_width_expanded=312,
+        device_width_collapsed=184,
+        toggle_presentation_rect=[
+            83.00000123679638, 4.000000059604645,
+            80.0000011920929, 12.000000178813934,
+        ],
+        toggle_patching_rect=[858.0, -65.5, 44.0, 15.0],
+    )
+    expected_parameters[collapse_ids["toggle"]] = [
+        "Map Details", "Map Details", 0,
+    ]
+    rp["parameters"][collapse_ids["toggle"]] = [
+        "Map Details", "Map Details", 0,
+    ]
 
     # =====================================================================
     # MAPBUTTON: SlotStore, remote persistence/recovery, X unmap, labels
@@ -1322,6 +1349,9 @@ def main() -> int:
     # =====================================================================
     recolour_mapbutton(mp)
     apply_theme_dynamic_mapbutton(mp)
+    mapbutton_collapse_ids = add_mapbutton_details_filter(
+        mp, bp_alloc, ids_allocated,
+    )
     # Keep the root panel last so it sits behind the map buttons in Live.
     panel_holder = next(h for h in rp["boxes"] if h["box"]["id"] == "obj-7")
     rp["boxes"] = [h for h in rp["boxes"] if h["box"]["id"] != "obj-7"] + [panel_holder]
@@ -1596,7 +1626,7 @@ def main() -> int:
         assert abs((rect[1] + rect[3] / 2.0) - (map_rect[1] + map_rect[3] / 2.0)) <= 1.0, (slot, rect, map_rect)
         assert rect[0] >= 0.0 and rect[1] >= 0.0
     assert rrp["parameters"] == expected_parameters
-    assert len(rrp["parameters"]) == 49
+    assert len(rrp["parameters"]) == 50
     for k in list(old_parameters):
         if k.split("::")[0] in DELETED_ROOT_IDS:
             assert k not in rrp["parameters"], k
