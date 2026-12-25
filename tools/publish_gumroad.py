@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Upload a new M4L Map Mods zip to an existing Gumroad product.
 
-Requires a Gumroad access token with the edit_products scope in the
-GUMROAD_ACCESS_TOKEN environment variable.
+Reads the Gumroad access token from GUMROAD_ACCESS_TOKEN, --token-file, or
+the gumroad_access_token key in ~/.secret/keys.json (in that order). The
+token needs the edit_products scope.
 
 The Gumroad product update replaces the entire files collection, so this
 script preserves unrelated existing attachments by id and replaces only the
@@ -25,6 +26,7 @@ import uuid
 from pathlib import Path
 
 DEFAULT_API_BASE = "https://api.gumroad.com/v2"
+DEFAULT_KEYS_FILE = Path.home() / ".secret" / "keys.json"
 DEFAULT_FILE_GLOB = "M4L Map Mods*.zip"
 DEFAULT_REPLACE_PATTERN = "M4L Map Mods*.zip"
 PART_SIZE = 100 * 1024 * 1024
@@ -383,6 +385,21 @@ def collect_file_embed_ids(pages: list[dict] | None) -> set[str]:
     return found
 
 
+def load_token_from_keys_file(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    value = data.get("gumroad_access_token")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
 def choose_file(path_value: str | None) -> Path:
     if path_value:
         path = Path(path_value).expanduser().resolve()
@@ -446,8 +463,16 @@ def main() -> int:
     parser.add_argument(
         "--token-file",
         help=(
-            "Read the Gumroad access token from this file instead of "
-            "GUMROAD_ACCESS_TOKEN"
+            "Read the Gumroad access token from this plain-text file "
+            "instead of GUMROAD_ACCESS_TOKEN or the keys file"
+        ),
+    )
+    parser.add_argument(
+        "--keys-file",
+        default=str(DEFAULT_KEYS_FILE),
+        help=(
+            "JSON file containing gumroad_access_token "
+            f"(default: {DEFAULT_KEYS_FILE})"
         ),
     )
     parser.add_argument(
@@ -463,9 +488,12 @@ def main() -> int:
         if token_path.is_file():
             token = token_path.read_text(encoding="utf-8").strip()
     if not token:
+        token = load_token_from_keys_file(Path(args.keys_file).expanduser())
+    if not token:
         print(
-            "No Gumroad access token found. Set GUMROAD_ACCESS_TOKEN or pass "
-            "--token-file. Create a token with the edit_products scope first.",
+            "No Gumroad access token found. Set GUMROAD_ACCESS_TOKEN, pass "
+            "--token-file, or add gumroad_access_token to "
+            f"{Path(args.keys_file).expanduser()}.",
             file=sys.stderr,
         )
         return 2
