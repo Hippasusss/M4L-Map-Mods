@@ -279,6 +279,28 @@ msg_int(0);
 inlet = 0;
 check("Map off clears armed flag", armed === false && outbox.length === 0, true);
 
+// -------------------------------------------- map/unmap/remap race
+// A late observer id 0 after unmap must not cancel the first re-arm or clear
+// the Map button; the next target must map and finish the arm.
+slotIndex = 3;
+armed = false;
+record = null;
+onNewMap(501);
+onUserUnmap();
+check("unmap clears armed flag", armed === false, true);
+outbox = [];
+armStateImpl(1);
+check("re-arm sets armed flag", armed === true, true);
+outbox = [];
+onObserved(0);
+check("late id 0 keeps re-armed Map button on", armed === true && outbox.length === 0, true);
+outbox = [];
+onNewMap(501);
+check("first remap after unmap succeeds", record && record.id === 501, true);
+check("successful remap consumes arm flag", armed === false, true);
+check("successful remap turns Map toggle off", findOut(6, function (m) { return Number(m[1]) === 0; }), true);
+check("successful remap shows mapped label", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Frequency"; }), true);
+
 // ---------------------------------------- startup restore / deferred validation
 slotIndex = 8;
 armed = false;

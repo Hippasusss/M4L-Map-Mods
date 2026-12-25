@@ -729,7 +729,27 @@ def cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id):
         # Dead after the mapped-state gate fix: obj-30 only banged obj-16 and
         # is no longer connected to anything.
         "obj-30",
+        # Legacy observer-id-0 UI reset: it turned the Map live.text off and
+        # closed patcher Map behind SlotStore's back, so a stale id 0 after
+        # unmap could cancel the first re-arm. SlotStore owns UI resets now.
+        "obj-6",
     })
+    # p getParamInfo outlet 0 sends raw 0 when the stored id becomes 0. That
+    # used to drive the Map live.text directly, so an async id-0 response after
+    # unmap could turn a fresh re-arm off. Only SlotStore (JS outlet 6) may
+    # drive the Map toggle reset now; the text/name outlet 1 remains.
+    mapping["lines"] = [
+        ln for ln in mapping["lines"]
+        if not (
+            ln["patchline"]["source"] == ["obj-84", 0]
+            and ln["patchline"]["destination"] == ["obj-4", 0]
+        )
+    ]
+    assert not any(
+        ln["patchline"]["source"] == ["obj-84", 0]
+        and ln["patchline"]["destination"] == ["obj-4", 0]
+        for ln in mapping["lines"]
+    )
     # obj-69 (t b b) only fed msg 0. via its first outlet after the legacy
     # obj-13 target was removed; wire the bang straight through.
     mapping["lines"].append(line("obj-62", 0, "obj-65", 0))
@@ -1466,9 +1486,22 @@ def main() -> int:
 
     hidden0_box, ignore0_box = add_x_visibility(active1_box, "hidden 0", "ignoreclick 0", 322.0)
     hidden1_box, ignore1_box = add_x_visibility(active0_box, "hidden 1", "ignoreclick 1", 388.0)
+    # Do not send active 1/0 to the X live.text: toggling active on a Live UI
+    # object can emit a delayed click/bang when it becomes active again, which
+    # fired the X clear path during the first re-arm after an unmap. hidden
+    # and ignoreclick are sufficient to hide/enable the button.
+    cbs["lines"] = [
+        ln for ln in cbs["lines"]
+        if not (
+            ln["patchline"]["source"][0] in (active1_box["id"], active0_box["id"])
+            and ln["patchline"]["destination"] == ["obj-37", 0]
+        )
+    ]
     cbs_cords = cord_set(cbs["lines"])
     for tbox in (hidden0_box, ignore0_box, hidden1_box, ignore1_box):
         assert ((tbox["box"]["id"], 0), ("obj-37", 0)) in cbs_cords
+    assert ((active1_box["id"], 0), ("obj-37", 0)) not in cbs_cords
+    assert ((active0_box["id"], 0), ("obj-37", 0)) not in cbs_cords
     assert ((active1_box["id"], 0), (hidden0_box["box"]["id"], 0)) not in cbs_cords
 
     cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id)
@@ -2029,11 +2062,18 @@ def main() -> int:
     re_pm = find_box_by_text(rmp, "p Mapping")["patcher"]
     re_pm_boxes = {h["box"]["id"]: h["box"] for h in re_pm["boxes"]}
     for bid in (
-        "obj-13", "obj-27", "obj-41", "obj-46", "obj-48", "obj-49", "obj-50",
+        "obj-6", "obj-13", "obj-27", "obj-41", "obj-46", "obj-48", "obj-49", "obj-50",
         "obj-51", "obj-52", "obj-53", "obj-54", "obj-55", "obj-56", "obj-64",
         "obj-66", "obj-68", "obj-69", "obj-280", "obj-281", "obj-282", "obj-283",
     ):
         assert bid not in re_pm_boxes, bid
+    re_pm_cords = cord_set(re_pm["lines"])
+    assert all(c[0][0] != "obj-6" and c[1][0] != "obj-6" for c in re_pm_cords)
+    assert (("obj-286", 6), ("obj-4", 0)) in re_pm_cords
+    assert (("obj-84", 0), ("obj-4", 0)) not in re_pm_cords
+    assert [c[0] for c in re_pm_cords if c[1] == ("obj-4", 0)] == [(js_id, 6)]
+    assert (("obj-20", 0), ("obj-286", 7)) in re_pm_cords
+    assert (("obj-20", 0), ("obj-57", 0)) in re_pm_cords
     assert not any(
         z.get("text") in ("s mapmods_refresh", "r mapmods_refresh")
         for _, z in iter_boxes(rrp)

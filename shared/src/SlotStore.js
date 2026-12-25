@@ -607,6 +607,7 @@ function restoreStoredMapping(rec) {
 function migrateLegacy(n) {
     legacySeenId = 0;
     suppressLateObserver = false;
+    armed = false;
     var migrated = metaFromId(n);
     record = migrated ? migrated : minimalRecord(n);
     lastTargetId = n;
@@ -638,9 +639,11 @@ function onNewMap(n) {
     legacySeenId = 0;
     hubSet(record);
     reassertRemote(n);
-    // Finish arming deterministically: turn the Map toggle off before the
-    // mapped state colours are applied, so the button uses the mapped
-    // active background even if the legacy getParamInfo response is gated.
+    // Mapping completes the arm; clear the JS arm flag explicitly instead of
+    // relying on the programmatic Map-button off message echoing back.
+    armed = false;
+    // Turn the Map toggle off before the mapped state colours are applied,
+    // so the button uses the mapped active background.
     outlet(6, 0);
     if (rec) applyDisplay(record, true); else clearDisplay(true);
     lastEmittedId = n; // the legacy observer path already received this id
@@ -698,6 +701,7 @@ function onObserved(n) {
                 hubSet(record);
                 reassertRemote(n);
                 cancelRetry();
+                armed = false;
                 outlet(6, 0);
                 if (adopted) {
                     applyDisplay(record, true);
@@ -724,7 +728,10 @@ function onObserved(n) {
             return;
         }
         lastEmittedId = 0;
-        clearDisplay(); // let the raw "text Map" clear the UI while retrying
+        // Reset the UI explicitly. The legacy p Mapping id-0 UI reset path
+        // was removed because a stale id 0 after unmap could disarm a fresh
+        // Map click before the new target was selected.
+        clearDisplay(true);
         // Keep an already-short track-loss retry window; otherwise use the
         // bounded transient retry window.
         if (!retryOn) startRetry();
@@ -739,6 +746,7 @@ function onUserUnmap() {
     lastObservedId = 0;
     legacySeenId = 0;
     suppressLateObserver = true;
+    armed = false;
     outlet(6, 0);
     clearDisplay(true);
     hubClear();
