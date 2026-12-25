@@ -50,6 +50,7 @@ from build_common import (
     verify_mapbutton_layout,
     add_details_collapse_ui,
     add_mapbutton_details_filter,
+    collapse_ui_root_layout,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1003,6 +1004,7 @@ def main() -> int:
         bx["numinlets"] = 2
         bx["numoutlets"] = 1
         bx["outlettype"] = [""]
+        bx["varname"] = f"mapmods_map_{n}"
         lm_id = root_alloc.take(); ids_allocated.append(lm_id)
         lm = newobj(lm_id, f"loadmess setindex {n}", [940.0, 520.0 + n * 26.0, 120.0, 20.0])
         rp["boxes"].append(lm)
@@ -1039,30 +1041,70 @@ def main() -> int:
     apply_theme_dynamic_root(rp)
     apply_user_layout(rp)
     group_panel_ids = replicate_control_sets(rp, root_alloc, ids_allocated)
+    # Clean scripting names for controls moved by the layout subpatcher;
+    # user-visible parameter long/short names stay "Macro N".
+    for slot, bid in MACRO_BY_SLOT.items():
+        macro_box = top_box(rp, bid)
+        assert macro_box.get("maxclass") == "live.numbox", (slot, bid)
+        assert macro_box.get("varname") == f"Macro {slot}", (slot, bid, macro_box.get("varname"))
+        macro_box["varname"] = f"mapmods_macro_{slot}"
     panel_rect_expanded = list(top_box(rp, "obj-7")["presentation_rect"])
     panel_rect_collapsed = [
         panel_rect_expanded[0], panel_rect_expanded[1],
         183.0 - panel_rect_expanded[0], panel_rect_expanded[3],
     ]
+    compact_layout = json.loads(
+        MAX_LAYOUT_PATH.read_text(encoding="utf-8")
+    )["compact_layout"]
+    compact_rects = {
+        bid: list(rect)
+        for bid, rect in compact_layout["presentation_rects"].items()
+    }
+    expected_compact_ids = (
+        set(MACRO_BY_SLOT.values())
+        | set(CURVE_BY_SLOT.values())
+        | {bid for bid, _slot in MAP_INSTANCES}
+    )
+    assert set(compact_rects) == expected_compact_ids, (
+        sorted(set(compact_rects) ^ expected_compact_ids)
+    )
+    panel_rect_compact_expanded = list(compact_layout["panel"])
+    panel_rect_compact_collapsed = [
+        panel_rect_compact_expanded[0], panel_rect_compact_expanded[1],
+        panel_rect_collapsed[2], panel_rect_collapsed[3],
+    ]
+    details_toggle_rect = [
+        83.00000123679638, 4.000000059604645,
+        80.0000011920929, 12.000000178813934,
+    ]
+    map_toggle_rect = [
+        9.333333611488342, 4.000000059604645,
+        52.0, 12.000000178813934,
+    ]
     collapse_ids = add_details_collapse_ui(
         rp, root_alloc, ids_allocated,
-        live_this_id="obj-40",
+        live_this_id=None,
         panel_id="obj-7",
         panel_expanded=panel_rect_expanded,
         panel_collapsed=panel_rect_collapsed,
+        panel_compact_expanded=panel_rect_compact_expanded,
+        panel_compact_collapsed=panel_rect_compact_collapsed,
         device_width_expanded=312,
         device_width_collapsed=184,
-        toggle_presentation_rect=[
-            83.00000123679638, 4.000000059604645,
-            80.0000011920929, 12.000000178813934,
-        ],
-        toggle_patching_rect=[858.0, -65.5, 44.0, 15.0],
+        device_width_compact=100,
+        compact_rects=compact_rects,
+        details_toggle_presentation_rect=details_toggle_rect,
+        details_toggle_compact_rect=list(compact_layout["details_toggle"]),
+        map_toggle_presentation_rect=map_toggle_rect,
+        map_toggle_compact_rect=list(compact_layout["map_toggle"]),
+        patching_rects=collapse_ui_root_layout(682.0),
+        layout_mode="map8",
     )
-    expected_parameters[collapse_ids["toggle"]] = [
+    expected_parameters[collapse_ids["details_toggle"]] = [
         "Map Details", "Map Details", 0,
     ]
-    rp["parameters"][collapse_ids["toggle"]] = [
-        "Map Details", "Map Details", 0,
+    expected_parameters[collapse_ids["map_toggle"]] = [
+        "Map Panel", "Map Panel", 0,
     ]
 
     # =====================================================================
@@ -1612,7 +1654,7 @@ def main() -> int:
     for map_id, slot in MAP_INSTANCES:
         macro_id = MACRO_BY_SLOT[slot]
         macro = top_box(rrp, macro_id)
-        assert macro["maxclass"] == "live.numbox" and macro.get("varname") == f"Macro {slot}"
+        assert macro["maxclass"] == "live.numbox" and macro.get("varname") == f"mapmods_macro_{slot}"
         assert "text" not in macro, macro.get("text")
         valueof = macro.get("saved_attribute_attributes", {}).get("valueof", {})
         assert valueof.get("parameter_longname") == f"Macro {slot}"
@@ -1626,7 +1668,7 @@ def main() -> int:
         assert abs((rect[1] + rect[3] / 2.0) - (map_rect[1] + map_rect[3] / 2.0)) <= 1.0, (slot, rect, map_rect)
         assert rect[0] >= 0.0 and rect[1] >= 0.0
     assert rrp["parameters"] == expected_parameters
-    assert len(rrp["parameters"]) == 50
+    assert len(rrp["parameters"]) == 51
     for k in list(old_parameters):
         if k.split("::")[0] in DELETED_ROOT_IDS:
             assert k not in rrp["parameters"], k
@@ -1670,7 +1712,7 @@ def main() -> int:
         h["box"] for h in rrp["boxes"]
         if h["box"].get("text") == "live.thisdevice"
     ]
-    assert [b["id"] for b in live_this] == ["obj-40"], [b["id"] for b in live_this]
+    assert sorted(b["id"] for b in live_this) == sorted(["obj-40", collapse_ids["live_this"]]), [b["id"] for b in live_this]
     root_cords_final = cord_set(rrp["lines"])
     assert "obj-41" not in rrp_boxes
     assert (("obj-40", 0), (d250_id, 0)) in root_cords_final
@@ -1693,7 +1735,7 @@ def main() -> int:
     numboxes = [h["box"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"]
     assert len(numboxes) == 16
     assert len([b for b in numboxes if b.get("varname", "").startswith("Curve")]) == 8
-    assert len([b for b in numboxes if b.get("varname", "").startswith("Macro ")]) == 8
+    assert len([b for b in numboxes if b.get("varname", "").startswith("mapmods_macro_")]) == 8
     assert not any(h["box"].get("maxclass") == "live.dial" for h in rrp["boxes"])
     for box in numboxes:
         assert_color(box["bordercolor"], WHITE_20)

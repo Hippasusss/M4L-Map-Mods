@@ -15,7 +15,7 @@ It also follows Ableton's colour scheme and theme, so it looks at home in Live a
 - Mappings survive track reordering and keep controlling the right parameters.
 - Clearer mapping labels: track volume shows as `Track Name | Vol`, speaker on as `Track Name | Off`, sends as `Track Name | SndA`, `SndB`, etc., pan as `Track Name | pan`, and device parameters as `Track Name | Parameter` (e.g. `BASS | Frequency`).
 - The Unmap button only appears when a mapping exists and clears the mapping in one click.
-- Hide/Show controls collapse the Min/Max and Curve columns and shrink the device width when you only need the Map buttons.
+- Hide/Show controls collapse the Min/Max and Curve columns, or hide the mapping section and show only the parameter values; the layout adapts to each state.
 - A cleaner layout with no Bypass row numbers or column titles, and matching Live theme colours.
 
 ## Install

@@ -52,6 +52,7 @@ from build_common import (
     verify_mapbutton_layout,
     add_details_collapse_ui,
     add_mapbutton_details_filter,
+    multimap_collapse_ui_root_layout,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -380,7 +381,7 @@ def recolour_root(rp):
     ]
     assert len(curve_numboxes) == 8, len(curve_numboxes)
     for box in curve_numboxes:
-        assert box.get("varname", "").startswith("Curve"), box.get("varname")
+        assert box.get("varname", "").startswith(("Curve", "mapmods_curve_")), box.get("varname")
         set_color(box, "activebgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
         set_color(box, "activetricolor", CYAN, old=MUTED_GREY)
         set_color(box, "activetricolor2", CYAN, old=CYAN_OLD)
@@ -1045,6 +1046,7 @@ def main() -> int:
         bx["numinlets"] = 2
         bx["numoutlets"] = 0
         bx["outlettype"] = []
+        bx["varname"] = f"mapmods_map_{n}"
         lm_id = root_alloc.take(); ids_allocated.append(lm_id)
         lm = newobj(lm_id, f"loadmess setindex {n}", [940.0, 520.0 + n * 26.0, 120.0, 20.0])
         rp["boxes"].append(lm)
@@ -1053,23 +1055,66 @@ def main() -> int:
     # apply presentation + new patching layout, then add group panels
     apply_user_layout(rp)
     group_panel_ids = add_group_panels(rp, root_alloc, ids_allocated)
+    # Clean scripting names for curve controls moved by the layout subpatcher;
+    # their user-visible parameter names remain unchanged in parameter metadata.
+    for slot, bid in CURVE_BY_SLOT.items():
+        curve_box = top_box(rp, bid)
+        assert curve_box.get("maxclass") == "live.numbox", (slot, bid)
+        assert curve_box.get("varname", "").startswith("Curve"), (
+            slot, bid, curve_box.get("varname"),
+        )
+        curve_box["varname"] = f"mapmods_curve_{slot}"
     panel_rect_expanded = list(top_box(rp, "obj-7")["presentation_rect"])
     panel_rect_collapsed = [
         panel_rect_expanded[0], panel_rect_expanded[1],
         171.0 - panel_rect_expanded[0], panel_rect_expanded[3],
     ]
+    compact_layout = json.loads(
+        MAX_LAYOUT_PATH.read_text(encoding="utf-8")
+    )["compact_layout"]
+    compact_rects = {
+        bid: list(rect)
+        for bid, rect in compact_layout["presentation_rects"].items()
+    }
+    expected_compact_ids = (
+        {"obj-4"}
+        | set(CURVE_BY_SLOT.values())
+        | {bid for bid, _slot in MAP_INSTANCES}
+    )
+    assert set(compact_rects) == expected_compact_ids, (
+        sorted(set(compact_rects) ^ expected_compact_ids)
+    )
+    panel_rect_compact_expanded = list(compact_layout["panel"])
+    panel_rect_compact_collapsed = [
+        panel_rect_compact_expanded[0], panel_rect_compact_expanded[1],
+        panel_rect_collapsed[2], panel_rect_collapsed[3],
+    ]
+    details_toggle_rect = [
+        69.09091114997864, 4.181818306446075,
+        80.18182057142258, 9.818182110786438,
+    ]
+    map_toggle_rect = [
+        2.7415735721588135, 4.181818306446075,
+        52.0, 9.818182110786438,
+    ]
     collapse_ids = add_details_collapse_ui(
         rp, root_alloc, ids_allocated,
-        live_this_id="obj-27",
+        live_this_id=None,
         panel_id="obj-7",
         panel_expanded=panel_rect_expanded,
         panel_collapsed=panel_rect_collapsed,
+        panel_compact_expanded=panel_rect_compact_expanded,
+        panel_compact_collapsed=panel_rect_compact_collapsed,
         device_width_expanded=296,
         device_width_collapsed=172,
-        toggle_presentation_rect=[
-            69.09091114997864, 4.181818306446075,
-            80.18182057142258, 9.818182110786438,
-        ],
+        device_width_compact=100,
+        compact_rects=compact_rects,
+        details_toggle_presentation_rect=details_toggle_rect,
+        details_toggle_compact_rect=list(compact_layout["details_toggle"]),
+        map_toggle_presentation_rect=map_toggle_rect,
+        map_toggle_compact_rect=list(compact_layout["map_toggle"]),
+        patching_rects=multimap_collapse_ui_root_layout(),
+        layout_mode="mirror",
     )
 
     # sanity on root expected wires
@@ -1690,7 +1735,7 @@ def main() -> int:
         for h in rrp["boxes"]
         if h["box"]["id"] not in panel_id_set and h["box"]["id"] != "obj-7"
     ]
-    assert len(visible_root) == 59, len(visible_root)
+    assert len(visible_root) == 60, len(visible_root)
     for i in range(len(visible_root)):
         for j in range(i + 1, len(visible_root)):
             assert not rects_overlap(visible_root[i][1], visible_root[j][1]), (
@@ -2007,7 +2052,9 @@ def main() -> int:
     live_this = [
         h["box"] for h in rrp["boxes"] if h["box"].get("text") == "live.thisdevice"
     ]
-    assert [b["id"] for b in live_this] == ["obj-27"], [b["id"] for b in live_this]
+    assert sorted(b["id"] for b in live_this) == sorted(
+        ["obj-27", collapse_ids["live_this"]]
+    ), [b["id"] for b in live_this]
     root_cords_final = cord_set(rrp["lines"])
     assert (("obj-27", 0), (d250_id, 0)) in root_cords_final
     assert ((d250_id, 0), (pr_id, 0)) in root_cords_final
