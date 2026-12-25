@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Prepare a ready-to-pack Ableton Live Project folder for M4L Map Mods.
+"""Build a ready-to-sell installer zip for M4L Map Mods.
 
-This script builds and verifies the current devices, stages them in the
-category-folder layout used by Ableton device Packs, writes customer-facing
-documentation, and reports the remaining Live-only packing steps. It never
-deletes user project files such as a saved demo Set or Ableton Project Info.
+The zip contains both Max for Live devices, simple one-click install scripts
+for macOS and Windows, and a plain README. The root folder inside the zip
+includes the release version.
 """
 
 from __future__ import annotations
@@ -13,13 +12,14 @@ import argparse
 import hashlib
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
-DEFAULT_OUTPUT = Path.home() / "Desktop" / "M4L Map Mods"
+DEFAULT_OUTPUT_DIR = Path.home() / "Desktop"
 MANAGED_DEVICES = ("MultiMapMod.amxd", "Map8Mod.amxd")
-DEVICE_SUBDIR = Path("Max Audio Effect") / "Control Devices"
+FIXED_ZIP_TIME = (2020, 1, 1, 0, 0, 0)
 
 
 def sha256(data: bytes) -> str:
@@ -63,149 +63,139 @@ def run_check(label: str, command: list[str]) -> None:
 
 def render_readme(version: str) -> str:
     return f"""M4L Map Mods {version}
-{'=' * (13 + len(version))}
 
-Reliable mapping devices for Ableton Live.
+Files
+-----
+MultiMapMod.amxd
+Map8Mod.amxd
+InstallMac.command
+InstallWindows.bat
 
-INCLUDED DEVICES
-----------------
-- MultiMapMod.amxd
-- Map8Mod.amxd
+Install on Mac
+--------------
+Double-click InstallMac.command. It copies both .amxd files into:
 
-Both are improved versions of Ableton Live's MultiMap and Map8 mapping
-devices. They share the same reliability and interface improvements, so you
-can use whichever layout fits your workflow.
-
-WHAT'S BETTER
--------------
-- Mappings follow your tracks. Move or reorder tracks and mappings keep
-  controlling the correct parameters.
-- Mapped tracks that are deleted clear their slot cleanly instead of getting
-  stuck.
-- Clear mapping labels put the track name first, for example:
-    BASS | Frequency
-    DRUMS | Vol
-    VOCALS | pan
-    RETURNS | SndA
-- A one-click X button appears only on slots that are mapped.
-- Only one Map button can be armed at a time, preventing conflicting
-  duplicate remote mappings.
-- Collapsible interface: hide the Min/Max and Curve detail columns, or
-  collapse the whole mapping section to show only the parameter controls.
-  The layout adapts to each state.
-- Cleaner layout with matching Live theme colours in light and dark themes.
-
-REQUIREMENTS
-------------
-- Ableton Live with Max for Live.
-
-INSTALLATION
-------------
-If you installed this as an Ableton Pack, the devices are available under:
-  Packs > M4L Map Mods > Max Audio Effect > Control Devices
-They also appear in the Max for Live section of Live's browser.
-
-The original device files are included in this folder under:
-  Max Audio Effect/Control Devices/
-
-To install the standalone .amxd files manually, copy them into:
-  Mac:
     ~/Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect/
-  Windows:
+
+Restart Live after running it.
+
+If macOS won't open it, right-click InstallMac.command and choose Open.
+
+Install on Windows
+------------------
+Double-click InstallWindows.bat. It copies both .amxd files into:
+
     Documents\\Ableton\\User Library\\Presets\\Audio Effects\\Max Audio Effect\\
 
-Then reload Live, or remove and re-add the devices from Max Audio Effect in
-the browser.
+Restart Live after running it.
 
-Thank you for supporting M4L Map Mods.
-"""
+If Windows shows a security prompt, choose Run or More info > Run anyway.
 
+Where the devices show up
+-------------------------
+After installing, the devices appear under User Library and under:
 
-def render_quick_start(version: str) -> str:
-    return f"""M4L Map Mods {version} - Quick Start
-{'=' * (30 + len(version))}
+    Max for Live > Max Audio Effect
 
-GETTING STARTED
----------------
-1. Add MultiMapMod or Map8Mod to an audio track (or return track) in Live.
-2. Click an empty Map button in the device.
-3. Click the parameter you want to control in Live.
-4. Repeat for the other slots you want to map.
+You don't have to use the install scripts. You can drag the two .amxd files
+into Live's browser, or into any folder you prefer, and add that folder to
+Places in Live if you want. The install scripts are just a convenience.
 
-Mappings follow your tracks when you move or reorder them. If a mapped track
-is deleted, the slot clears itself cleanly.
+If your User Library is in a custom location, copy the .amxd files into its
+Presets/Audio Effects/Max Audio Effect folder yourself.
 
-UNMAPPING
----------
-A small X appears on mapped slots. Click the X to clear that mapping.
+Using the devices
+-----------------
+1. Add MultiMapMod or Map8Mod to an audio track or return track.
+2. Click an empty Map button, then click the parameter you want to control.
+3. Click the X on a mapped slot to clear that mapping.
+4. Move or reorder tracks - mappings follow the tracks and keep controlling
+   the right parameters.
+5. Two invisible click strips on the top bar control the layout:
+   - Above the Map buttons: hide/show the Min/Max and Curve controls.
+   - Above the parameter section: hide/show the whole mapping section.
 
-COLLAPSING THE INTERFACE
-------------------------
-The collapse controls are invisible click areas along the top strip of the
-device:
-
-- The area above the Map button / mapping controls toggles the Min/Max and
-  Curve detail columns.
-- The area above the parameter section collapses the mapping section, leaving
-  only the parameter controls visible.
-
-Click the same area again to restore the full interface.
-
-REQUIREMENTS
+Requirements
 ------------
-- Ableton Live with Max for Live.
-
-TROUBLESHOOTING
----------------
-- If a device is missing after installing a Pack, check:
-  Packs > M4L Map Mods > Max Audio Effect > Control Devices
-- If a Pack or device does not load, confirm that Max for Live is available
-  in your Live edition and that your Live version supports the Pack.
-- If installing manually, make sure the .amxd files are in the Max Audio
-  Effect folder of your User Library, then reload Live.
+Ableton Live with Max for Live.
 """
 
 
-def verify_managed_devices(output: Path) -> tuple[list[tuple[str, str, int]], list[Path]]:
-    device_dir = output / DEVICE_SUBDIR
-    results: list[tuple[str, str, int]] = []
-    expected_paths = {(device_dir / name).resolve() for name in MANAGED_DEVICES}
-    for name in MANAGED_DEVICES:
-        src = DIST / name
-        dst = device_dir / name
-        if not src.is_file():
-            raise SystemExit(f"Missing built device: {src}")
-        if not dst.is_file():
-            raise SystemExit(f"Missing staged device: {dst}")
-        src_data = src.read_bytes()
-        dst_data = dst.read_bytes()
-        if src_data != dst_data:
-            raise SystemExit(f"Staged device does not match build: {dst}")
-        results.append((name, sha256(dst_data), len(dst_data)))
-    other_amxd = sorted(
-        path for path in output.rglob("*.amxd")
-        if path.resolve() not in expected_paths
-    )
-    return results, other_amxd
+def render_mac_script() -> str:
+    return """#!/bin/bash
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+DEST="$HOME/Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect"
+
+mkdir -p "$DEST"
+cp -f "$SCRIPT_DIR/MultiMapMod.amxd" "$DEST/MultiMapMod.amxd"
+cp -f "$SCRIPT_DIR/Map8Mod.amxd" "$DEST/Map8Mod.amxd"
+
+echo "Installed to: $DEST"
+echo "Restart Ableton Live to see the devices under User Library and Max for Live > Max Audio Effect."
+echo
+read -r -p "Press Return to close..." _ || true
+"""
+
+
+def render_windows_script() -> str:
+    text = """@echo off
+setlocal
+set "SCRIPT_DIR=%~dp0"
+set "DEST=%USERPROFILE%\\Documents\\Ableton\\User Library\\Presets\\Audio Effects\\Max Audio Effect"
+
+if not exist "%USERPROFILE%\\Documents" (
+  if exist "%USERPROFILE%\\OneDrive\\Documents" (
+    set "DEST=%USERPROFILE%\\OneDrive\\Documents\\Ableton\\User Library\\Presets\\Audio Effects\\Max Audio Effect"
+  )
+)
+
+if not exist "%DEST%" mkdir "%DEST%"
+
+copy /Y "%SCRIPT_DIR%MultiMapMod.amxd" "%DEST%\\MultiMapMod.amxd" >nul
+if errorlevel 1 goto fail
+copy /Y "%SCRIPT_DIR%Map8Mod.amxd" "%DEST%\\Map8Mod.amxd" >nul
+if errorlevel 1 goto fail
+
+echo Installed to: %DEST%
+echo Restart Ableton Live to see the devices under User Library and Max for Live - Max Audio Effect.
+pause
+exit /b 0
+
+:fail
+echo Install failed. You can drag the .amxd files into Live's User Library manually.
+pause
+exit /b 1
+"""
+    return text.replace("\n", "\r\n")
+
+
+def write_zip_file(zf: zipfile.ZipFile, arcname: str, data: bytes, executable: bool) -> None:
+    info = zipfile.ZipInfo(arcname, date_time=FIXED_ZIP_TIME)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.create_system = 3
+    info.external_attr = (0o100755 if executable else 0o100644) << 16
+    zf.writestr(info, data)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Build and stage the M4L Map Mods Ableton Live Project folder "
-            "for Live's Create Pack command."
+            "Build a zip containing the latest M4L Map Mods devices, "
+            "InstallMac.command, InstallWindows.bat, and README.txt."
         )
     )
     parser.add_argument(
-        "--output",
+        "--output-dir",
         type=Path,
-        default=DEFAULT_OUTPUT,
-        help=f"Staging Project folder (default: {DEFAULT_OUTPUT})",
+        default=DEFAULT_OUTPUT_DIR,
+        help=f"Directory for the finished zip (default: {DEFAULT_OUTPUT_DIR})",
     )
     parser.add_argument(
         "--tag",
         default=None,
-        help="Version/tag to show in generated docs (default: latest git tag)",
+        help="Version/tag for the zip folder and docs (default: latest git tag)",
     )
     parser.add_argument(
         "--skip-checks",
@@ -214,8 +204,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    output = args.output.expanduser()
     version = args.tag or latest_git_tag()
+    folder_name = f"M4L Map Mods {version}"
+    output_dir = args.output_dir.expanduser()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = output_dir / f"{folder_name}.zip"
 
     if not args.skip_checks:
         run_check("Running shared tests", [sys.executable, str(ROOT / "tools" / "run_tests.py")])
@@ -224,58 +217,29 @@ def main() -> int:
             [sys.executable, str(ROOT / "tools" / "build_all.py"), "--check"],
         )
 
-    device_dir = output / DEVICE_SUBDIR
-    device_dir.mkdir(parents=True, exist_ok=True)
-
-    print(f"==> Staging devices in {device_dir}")
+    device_data: dict[str, bytes] = {}
     for name in MANAGED_DEVICES:
-        src = DIST / name
-        if not src.is_file():
-            raise SystemExit(f"Missing built device: {src}")
-        dst = device_dir / name
-        dst.write_bytes(src.read_bytes())
+        path = DIST / name
+        if not path.is_file():
+            raise SystemExit(f"Missing built device: {path}")
+        device_data[name] = path.read_bytes()
 
-    readme_path = output / "README.txt"
-    quick_start_path = output / "Quick Start.txt"
-    readme_path.write_text(render_readme(version), encoding="utf-8")
-    quick_start_path.write_text(render_quick_start(version), encoding="utf-8")
+    files: list[tuple[str, bytes, bool]] = []
+    for name in MANAGED_DEVICES:
+        files.append((name, device_data[name], False))
+    files.append(("InstallMac.command", render_mac_script().encode("utf-8"), True))
+    files.append(("InstallWindows.bat", render_windows_script().encode("utf-8"), False))
+    files.append(("README.txt", render_readme(version).encode("utf-8"), False))
 
-    results, other_amxd = verify_managed_devices(output)
-    print("    Staged and verified:")
-    for name, digest, size in results:
-        print(f"      {name}  {digest}  ({size} bytes)")
-    print(f"      README.txt")
-    print(f"      Quick Start.txt")
+    print(f"==> Writing {zip_path}")
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data, executable in files:
+            arcname = f"{folder_name}/{name}"
+            write_zip_file(zf, arcname, data, executable)
+            digest = sha256(data)
+            print(f"    {arcname}  {digest}  ({len(data)} bytes)")
 
-    if other_amxd:
-        print("    Warning: other .amxd files exist in this project folder and were left untouched:")
-        for path in other_amxd:
-            print(f"      {path.relative_to(output)}")
-
-    als_files = sorted(output.glob("*.als"))
-    project_info = output / "Ableton Project Info"
-    print(f"==> Project folder: {output}")
-    if als_files:
-        print("    Existing Live Set(s) preserved:")
-        for path in als_files:
-            print(f"      {path.name}")
-    else:
-        print("    No .als Live Set found in the project root yet.")
-    if project_info.is_dir():
-        print("    Ableton Project Info found.")
-    else:
-        print("    Ableton Project Info not found yet (Live creates it when saving a Set).")
-
-    print()
-    print("==> Finish in Ableton Live:")
-    print("    1. Open the project folder in Live and save your demo Set")
-    print("       (e.g. 'M4L Map Mods Demo.als') directly in the project root.")
-    print("    2. Make sure both devices are loaded from:")
-    print("       Max Audio Effect/Control Devices/")
-    print("    3. File > Collect All and Save.")
-    print("    4. File > Manage Files > Manage Project > Packing > Create Pack.")
-    print(f"    5. Save as 'M4L Map Mods {version}.alp' and test-install it")
-    print("       into a separate Third-Party Packs folder.")
+    print(f"==> Done: {zip_path}")
     return 0
 
 
