@@ -5,8 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="devices/multimapmod/assets/MultimapMod.png?v=3" alt="MultiMapMod" width="300" height="179">
-  <img src="devices/map8mod/assets/Map8Mod.png?v=3" alt="Map8Mod" width="300" height="179">
+  <img src="assets/MMM-and-M8M.png" alt="Map8Mod and MultiMapMod" width="880" height="265">
 </p>
 
 Improved Max for Live mapping devices for Ableton Live, sharing one tested
