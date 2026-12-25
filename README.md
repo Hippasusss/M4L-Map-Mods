@@ -1,7 +1,7 @@
 # M4L Map Mods
 
 <p align="center">
-  <a href="https://dannyherbert.gumroad.com/l/m4lmapmod"><strong>Get M4L Map Mods on Gumroad — pay what you want; it's appreciated!</strong></a>
+  <a href="https://dannyherbert.gumroad.com/l/m4lmapmod"><strong>Get M4L Map Mods on Gumroad — pay what you want — it's appreciated!</strong></a>
 </p>
 
 <p align="center">
