@@ -8,30 +8,15 @@
   <img src="assets/MMM-and-M8M.png" alt="Map8Mod and MultiMapMod" width="880" height="265">
 </p>
 
-Improved Max for Live mapping devices for Ableton Live, sharing one tested
-mapping resolver and build pipeline:
+Improved Max for Live mapping devices (MultiMap & Map8) for Ableton Live, sharing one tested
+mapping resolver and build pipeline. Made to be reliable and look nicer. 
 
-- **MultiMapMod** — improved MultiMap
-- **Map8Mod** — improved Map8
-
-Both devices fix Ableton's stock mapping problems: mappings survive track
-reordering, keep controlling the right parameters, and relabel correctly.
-Mappings whose target is deleted clear themselves cleanly.
-
-## Download
-
-Grab the latest packaged release from the repository's **Releases** page. Each
-release zip contains:
-
-```text
-MultiMapMod.amxd
-Map8Mod.amxd
-README.md
-docs/MultiMapMod.md
-docs/Map8Mod.md
-```
 
 ## Install
+
+Get the latest release from the release section on this page (scroll up a wee bit and its on the right).
+
+or get it on Gumroad and send me some cash! (link at top). 
 
 Copy the `.amxd` files into:
 
@@ -53,40 +38,7 @@ Effect > Control Devices** in Live's browser.
   collapse the whole mapping section to show only the parameter controls, with
   the layout adapting to each state.
 - Cleaner layout and matching Live theme colours.
-
-## Repository layout
-
-```text
-devices/multimapmod/   MultiMapMod base patcher, layout, docs, image
-devices/map8mod/       Map8Mod base patcher, layout, docs, image
-shared/src/            Shared slot resolver, hub, and string formatter JS
-shared/base/           Shared MapButton layout/routing and unmap SVG
-shared/tests/          Shared JavaScriptCore test suites
-tools/                 Deterministic device builders, test runner, packager
-dist/                  Local build output (generated, ignored by git)
-```
-
-## Development
-
-Requires Python 3 and macOS's JavaScriptCore `jsc` (or set `JSC=/path/to/jsc`).
-
-```bash
-python3 tools/run_tests.py
-python3 tools/build_all.py --check
-python3 tools/package_release.py --tag v1.3.1
-```
-
-The builders run from the stock base `.amxd` files and regenerate both devices
-deterministically, embedding the shared JS/SVG/layout sources. The release zip
-uses fixed timestamps so packaging is byte-reproducible too.
-
-GitHub releases are published manually via the `Release` workflow:
-
-```bash
-git tag v1.3.1
-git push origin v1.3.1
-gh workflow run release.yml -f tag=v1.3.1
-```
+- Should be hot-swappable with existin MultiMaps and Map8s.
 
 ## Device details
 
