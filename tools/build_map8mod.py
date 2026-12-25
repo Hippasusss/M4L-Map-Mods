@@ -300,7 +300,7 @@ def convert_macro_dials_to_numboxes(rp):
         rect = box["patching_rect"]
         box["patching_rect"] = [rect[0], rect[1], MACRO_NUMBOX_WIDTH, 20.0]
         box["maxclass"] = "live.numbox"
-        box["appearance"] = 1
+        box["appearance"] = 2  # Slider display
         # Legacy numbox palette; recolour_root converts these to the final one.
         box["activebgcolor"] = [0.0, 0.0, 0.0, 0.0]
         box["activetricolor"] = list(MUTED_GREY)
@@ -536,6 +536,16 @@ NUMBOX_THEME_EXPRESSIONS = {
     "textcolor": "themecolor.live_control_fg",
     "tricolor2": "themecolor.live_control_fg",
 }
+MACRO_SLIDER_THEME_EXPRESSIONS = {
+    "activebgcolor": "themecolor.live_control_text_bg",
+    "activeslidercolor": "themecolor.live_value_bar",
+    "activetricolor": "themecolor.live_control_fg",
+    "activetricolor2": "themecolor.live_control_fg",
+    "bordercolor": "themecolor.live_control_fg",
+    "focusbordercolor": "themecolor.live_control_fg",
+    "textcolor": "themecolor.live_control_fg",
+    "tricolor2": "themecolor.live_control_fg",
+}
 
 
 def apply_theme_dynamic_root(rp):
@@ -552,7 +562,18 @@ def apply_theme_dynamic_root(rp):
     assert not any(
         h["box"].get("maxclass") == "live.dial" for h in rp["boxes"]
     )
-    for box in numbox_boxes:
+    macro_ids = {MACRO_BY_SLOT[slot] for slot in range(1, 9)}
+    macro_boxes = [box for box in numbox_boxes if box.get("id") in macro_ids]
+    curve_boxes = [box for box in numbox_boxes if box.get("id") not in macro_ids]
+    assert len(macro_boxes) == 8 and len(curve_boxes) == 8, (
+        len(macro_boxes), len(curve_boxes),
+    )
+    for box in macro_boxes:
+        assert box.get("appearance") == 2, (box.get("id"), box.get("appearance"))
+        box["activebgcolor"] = list(LCD_BG_FALLBACK)
+        for attr, expression in MACRO_SLIDER_THEME_EXPRESSIONS.items():
+            set_color_expression(box, attr, expression)
+    for box in curve_boxes:
         box["activebgcolor"] = list(CLEAR)
         box.get("saved_attribute_attributes", {}).pop("activebgcolor", None)
         for attr, expression in NUMBOX_THEME_EXPRESSIONS.items():
@@ -1655,6 +1676,7 @@ def main() -> int:
         macro_id = MACRO_BY_SLOT[slot]
         macro = top_box(rrp, macro_id)
         assert macro["maxclass"] == "live.numbox" and macro.get("varname") == f"mapmods_macro_{slot}"
+        assert macro.get("appearance") == 2, (slot, macro.get("appearance"))
         assert "text" not in macro, macro.get("text")
         valueof = macro.get("saved_attribute_attributes", {}).get("valueof", {})
         assert valueof.get("parameter_longname") == f"Macro {slot}"
@@ -1745,7 +1767,12 @@ def main() -> int:
         assert_color(box["activetricolor2"], CYAN)
         assert_color(box["activeslidercolor"], CYAN)
         assert_color(box["tricolor2"], MUTED_GREY)
-        assert_color(box["activebgcolor"], CLEAR)
+        if box.get("varname", "").startswith("mapmods_macro_"):
+            assert box.get("appearance") == 2, box.get("id")
+            assert_color(box["activebgcolor"], LCD_BG_FALLBACK)
+        else:
+            assert box.get("appearance") == 1, box.get("id")
+            assert_color(box["activebgcolor"], CLEAR)
 
     # MapButton X / Map / Min-Max / Range~ checks
     re_x = top_box(rmp, "obj-15")
@@ -1880,7 +1907,12 @@ def main() -> int:
     assert colour_attrs_targeting(rrp, numbox_ids) == {}
     for bid in numbox_ids:
         box = top_box(rrp, bid)
-        assert color_expressions(box) == NUMBOX_THEME_EXPRESSIONS, bid
+        expected_expr = (
+            MACRO_SLIDER_THEME_EXPRESSIONS
+            if box.get("varname", "").startswith("mapmods_macro_")
+            else NUMBOX_THEME_EXPRESSIONS
+        )
+        assert color_expressions(box) == expected_expr, bid
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
     assert color_expressions(panel) == {"bgfillcolor": "themecolor.live_lcd_bg"}
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
