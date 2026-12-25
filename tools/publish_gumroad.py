@@ -12,6 +12,7 @@ installer zip (or everything with --replace-all).
 from __future__ import annotations
 
 import argparse
+import copy
 import fnmatch
 import hashlib
 import json
@@ -20,6 +21,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 
 DEFAULT_API_BASE = "https://api.gumroad.com/v2"
@@ -151,6 +153,15 @@ def resolve_product(api_base: str, token: str, value: str) -> dict:
 
     found = [product for product in products if matches(product)]
     if len(found) == 1:
+        product_id = found[0].get("id")
+        if product_id:
+            detail = api_request(
+                "GET", f"/products/{urllib.parse.quote(str(product_id), safe='')}",
+                token=token, api_base=api_base,
+            )
+            detailed_product = detail.get("product")
+            if isinstance(detailed_product, dict):
+                return detailed_product
         return found[0]
     if len(found) > 1:
         lines = "\n".join(f"  - {product_label(p)}" for p in found)
@@ -302,6 +313,76 @@ def upload_file(api_base: str, token: str, path: Path) -> str:
     return str(file_url)
 
 
+def rich_content_payload(pages: list[dict]) -> list[dict]:
+    payload = []
+    for page in pages:
+        if not isinstance(page, dict):
+            continue
+        item = {
+            "id": page.get("id") or page.get("page_id"),
+            "title": page.get("title"),
+            "description": page.get("description"),
+        }
+        if "layout" in page:
+            item["layout"] = page["layout"]
+        payload.append(item)
+    return payload
+
+
+def remap_rich_content_embeds(
+    pages: list[dict], removed_ids: set[str], new_client_id: str,
+) -> tuple[list[dict] | None, bool]:
+    if not pages or not removed_ids:
+        return None, False
+    updated = copy.deepcopy(pages)
+    changed = False
+
+    def walk(node):
+        nonlocal changed
+        if isinstance(node, dict):
+            if node.get("type") == "fileEmbed":
+                attrs = node.get("attrs")
+                if isinstance(attrs, dict) and attrs.get("id") in removed_ids:
+                    attrs["id"] = new_client_id
+                    changed = True
+            for key in ("content",):
+                child = node.get(key)
+                if isinstance(child, (dict, list)):
+                    walk(child)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    for page in updated:
+        if isinstance(page, dict):
+            walk(page.get("description"))
+    if not changed:
+        return None, False
+    return rich_content_payload(updated), True
+
+
+def collect_file_embed_ids(pages: list[dict] | None) -> set[str]:
+    found: set[str] = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("type") == "fileEmbed":
+                attrs = node.get("attrs")
+                if isinstance(attrs, dict) and attrs.get("id"):
+                    found.add(str(attrs["id"]))
+            child = node.get("content")
+            if isinstance(child, (dict, list)):
+                walk(child)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    for page in pages or []:
+        if isinstance(page, dict):
+            walk(page.get("description"))
+    return found
+
+
 def choose_file(path_value: str | None) -> Path:
     if path_value:
         path = Path(path_value).expanduser().resolve()
@@ -420,6 +501,14 @@ def main() -> int:
         if keep and any(not f.get("id") for f in keep):
             raise ApiError("An existing file to preserve has no id")
 
+        replaced_ids = {str(f["id"]) for f in replace if f.get("id")}
+        client_file_id = f"mapmods-upload-{uuid.uuid4().hex}"
+        rich_payload, rich_changed = remap_rich_content_embeds(
+            product.get("rich_content") or [], replaced_ids, client_file_id,
+        )
+        if rich_changed:
+            print("Will update rich-content file embeds to the new file.")
+
         if args.dry_run:
             print("Dry run only: no upload and no product update performed.")
             return 0
@@ -429,11 +518,18 @@ def main() -> int:
         print(f"Uploaded: {file_url}")
 
         files_payload = [{"id": f["id"]} for f in keep]
-        files_payload.append({"url": file_url})
+        files_payload.append({
+            "external_id": client_file_id,
+            "url": file_url,
+            "display_name": file_path.stem,
+        })
+        update_body: dict = {"files": files_payload}
+        if rich_changed:
+            update_body["rich_content"] = rich_payload
         result = api_request(
             "PUT", f"/products/{urllib.parse.quote(str(product['id']), safe='')}",
             token=token, api_base=args.api_base,
-            body={"files": files_payload},
+            body=update_body,
         )
         updated_product = result.get("product") or {}
         final_files = updated_product.get("files")
@@ -455,6 +551,32 @@ def main() -> int:
             raise ApiError(
                 f"Expected {len(keep) + 1} files after update, got {len(final_files)}"
             )
+        mappings = result.get("file_id_mappings") or {}
+        new_file_id = mappings.get(client_file_id)
+        if not new_file_id:
+            old_ids = {str(f.get("id")) for f in existing if f.get("id")}
+            new_candidates = [
+                f for f in final_files if str(f.get("id")) not in old_ids
+            ]
+            if len(new_candidates) == 1:
+                new_file_id = str(new_candidates[0].get("id"))
+        if new_file_id:
+            print(f"New product file id: {new_file_id}")
+        if rich_changed:
+            final_rich = updated_product.get("rich_content")
+            if final_rich is None:
+                refreshed = api_request(
+                    "GET",
+                    f"/products/{urllib.parse.quote(str(product['id']), safe='')}",
+                    token=token, api_base=args.api_base,
+                )
+                final_rich = (refreshed.get("product") or {}).get("rich_content")
+            leftover = replaced_ids & collect_file_embed_ids(final_rich)
+            if leftover:
+                raise ApiError(
+                    f"Rich content still references replaced files: {sorted(leftover)}"
+                )
+            print("Verified rich-content embeds updated.")
         if result.get("warning"):
             print(f"Gumroad warning: {result['warning']}")
         print("Done.")
