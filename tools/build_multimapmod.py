@@ -706,7 +706,7 @@ def main() -> int:
     panel_rect_expanded = list(top_box(rp, "obj-7")["presentation_rect"])
     panel_rect_collapsed = [
         panel_rect_expanded[0], panel_rect_expanded[1],
-        171.0 - panel_rect_expanded[0], panel_rect_expanded[3],
+        183.0 - panel_rect_expanded[0], panel_rect_expanded[3],
     ]
     compact_layout = json.loads(
         MAX_LAYOUT_PATH.read_text(encoding="utf-8")
@@ -729,12 +729,12 @@ def main() -> int:
         panel_rect_collapsed[2], panel_rect_collapsed[3],
     ]
     details_toggle_rect = [
-        69.09091114997864, 4.181818306446075,
-        80.18182057142258, 9.818182110786438,
+        72.00000321865082, -0.4285714477300644,
+        91.71428981423378, 14.428572073578835,
     ]
     map_toggle_rect = [
-        2.7415735721588135, 4.181818306446075,
-        52.0, 9.818182110786438,
+        2.857142984867096, -0.2857142984867096,
+        67.14286014437675, 14.28571492433548,
     ]
     collapse_ids = add_details_collapse_ui(
         rp, root_alloc, ids_allocated,
@@ -744,8 +744,8 @@ def main() -> int:
         panel_collapsed=panel_rect_collapsed,
         panel_compact_expanded=panel_rect_compact_expanded,
         panel_compact_collapsed=panel_rect_compact_collapsed,
-        device_width_expanded=296,
-        device_width_collapsed=172,
+        device_width_expanded=312,
+        device_width_collapsed=184,
         device_width_compact=100,
         compact_rects=compact_rects,
         details_toggle_presentation_rect=details_toggle_rect,
