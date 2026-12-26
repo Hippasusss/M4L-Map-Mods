@@ -31,7 +31,6 @@ from pathlib import Path
 
 from build_common import (
     remove_patcher_boxes,
-    rebuild_mapbutton_mapping,
     sha256,
     parse_amxd,
     pad4,
@@ -47,18 +46,16 @@ from build_common import (
     find_p_mapping,
     assert_color,
     set_color,
-    set_msg,
     top_box,
     find_box_by_text,
     patcher_stats,
     iter_boxes,
-    apply_mapbutton_layout,
-    verify_mapbutton_layout,
     add_details_collapse_ui,
-    cleanup_range_patcher,
-    outlet_box,
-    add_range_ready_pulse,
     collapse_ui_root_layout,
+)
+from build_mapbutton import (
+    load_shared_mapbutton_patcher,
+    verify_shared_mapbutton_patcher,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -71,7 +68,7 @@ SLOT_JS_PATH = SHARED / "src" / "SlotStore.js"
 FMT_JS_PATH = SHARED / "src" / "stringFormat.js"
 UNMAP_SVG_PATH = SHARED / "base" / "multimap-unmap.svg"
 MAX_LAYOUT_PATH = DEVICE_DIR / "base" / "UserLayout.json"
-MB_LAYOUT_ALIASES = {f"obj-{i}": f"obj-{i - 150}" for i in range(284, 301)}
+MAPBUTTON_FALLBACK = "0.22041"
 
 BASE_ENTRY = "Map8_macronames.amxd"
 MB_ENTRY = "M4L.MapButtonMultiSingle.maxpat"
@@ -443,92 +440,6 @@ def recolour_root(rp):
     assert patcher_stats(rp) == stats_before
 
 
-def recolour_mapbutton(mp):
-    stats_before = patcher_stats(mp)
-
-    assert_color(mp.get("bgcolor"), [0.094118, 0.117647, 0.137255, 1.0])
-    mp["bgcolor"] = list(BLACK)
-    mp["editing_bgcolor"] = list(BLACK)
-
-    x_btn = top_box(mp, "obj-15")
-    assert x_btn["maxclass"] == "live.text" and x_btn.get("text") == "X"
-    assert x_btn.get("appearance") == 2, x_btn.get("appearance")
-    assert x_btn.get("texton") == "x", x_btn.get("texton")
-    assert x_btn.get("fontsize") == 6.0, x_btn.get("fontsize")
-    assert x_btn.get("mode") == 0, x_btn.get("mode")
-    assert x_btn.get("hidden") == 1, x_btn.get("hidden")
-    assert x_btn.get("usepicture") == 1, x_btn.get("usepicture")
-    assert x_btn.get("pictures") == ["multimap-unmap.svg", "multimap-unmap.svg"], x_btn.get("pictures")
-    assert x_btn.get("remapsvgcolors") == 1, x_btn.get("remapsvgcolors")
-    assert x_btn.get("usesvgviewbox") == 1, x_btn.get("usesvgviewbox")
-    assert x_btn.get("presentation_rect") == [84.0, 1.0, 15.0, 15.0], x_btn.get("presentation_rect")
-    for bg_key in (
-        "bgcolor", "bgoncolor", "activebgcolor", "activebgoncolor",
-        "lcdbgcolor", "inactivelcdcolor",
-    ):
-        assert_color(x_btn[bg_key], CLEAR)
-    for fg_key in (
-        "lcdcolor", "textcolor", "activetextcolor", "activetextoncolor",
-        "bordercolor", "focusbordercolor",
-    ):
-        assert_color(x_btn[fg_key], YELLOW)
-
-    map_btn = top_box(mp, "obj-19")
-    assert map_btn["maxclass"] == "live.text" and map_btn.get("text") == "Map"
-    set_color(map_btn, "activebgcolor", CLEAR, old=[0.28, 0.84, 1.0, 0.0])
-    set_color(map_btn, "activebgoncolor", YELLOW, old=[0.28, 0.84, 1.0, 1.0])
-    set_color(map_btn, "activetextcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
-    set_color(map_btn, "bgcolor", CLEAR, old=[0.27, 0.29, 0.31, 1.0])
-    set_color(map_btn, "bgoncolor", CLEAR, old=[0.27, 0.29, 0.31, 1.0])
-    set_color(map_btn, "bordercolor", YELLOW, old=[0.27, 0.29, 0.31, 1.0])
-    set_color(map_btn, "focusbordercolor", YELLOW, old=[1.0, 1.0, 1.0, 0.2])
-    set_color(map_btn, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
-    map_btn["activetextoncolor"] = list(DARK_TEXT)
-
-    for bid in ("obj-20", "obj-26"):
-        box = top_box(mp, bid)
-        assert box["maxclass"] == "live.numbox"
-        set_color(box, "activebgcolor", CLEAR, old=[0.0, 0.0, 0.0, 0.0])
-        set_color(box, "activetricolor", YELLOW, old=CYAN_OLD)
-        set_color(box, "activetricolor2", YELLOW, old=CYAN_OLD)
-        set_color(box, "bordercolor", CLEAR, old=[0.27451, 0.294118, 0.309804, 1.0])
-        set_color(box, "focusbordercolor", CLEAR, old=[1.0, 1.0, 1.0, 0.2])
-        set_color(box, "textcolor", YELLOW, old=[1.0, 1.0, 1.0, 0.5])
-        set_color(box, "tricolor2", YELLOW, old=MUTED_GREY)
-
-    def recolour_lines(patcher):
-        for line_holder in patcher.get("lines", []):
-            pl = line_holder["patchline"]
-            if "color" not in pl:
-                continue
-            assert pl["color"] == [0.784314, 0.145098, 0.023529, 0.9], (
-                "unexpected cord colour", pl["color"]
-            )
-            pl["color"] = list(YELLOW_CORD)
-        for h in patcher.get("boxes", []):
-            if "patcher" in h["box"]:
-                recolour_lines(h["box"]["patcher"])
-
-    recolour_lines(mp)
-
-    colour_p = find_box_by_text(mp, "p color")["patcher"]
-    set_msg(top_box(colour_p, "obj-9"), "activebgoncolor 0.28 0.84 1. 0.5", f"activebgoncolor {MSG_YELLOW_05}")
-    set_msg(top_box(colour_p, "obj-2"), "activebgoncolor 0.28 0.84 1. 1.", f"activebgoncolor {MSG_YELLOW_1}")
-
-    rangep = find_box_by_text(mp, "patcher Range~")["patcher"]
-    grad = top_box(rangep, "obj-27")
-    assert grad.get("maxclass") == "message" and grad.get("text") == "0.22041", grad.get("text")
-    set_color(grad, "bgcolor", YELLOW, old=[0.784314, 0.145098, 0.023529, 1.0])
-    set_color(grad, "bgcolor2", BLACK, old=[0.290196, 0.309804, 0.301961, 1.0])
-    set_color(grad, "bgfillcolor_color", BLACK, old=[0.290196, 0.309804, 0.301961, 1.0])
-    set_color(grad, "bgfillcolor_color1", YELLOW, old=[0.784314, 0.145098, 0.023529, 1.0])
-    set_color(grad, "bgfillcolor_color2", BLACK, old=[0.290196, 0.309804, 0.301961, 1.0])
-
-    blacken_nested_patchers(mp)
-    recolour_comments(mp)
-    assert patcher_stats(mp) == stats_before
-
-
 NUMBOX_THEME_EXPRESSIONS = {
     "activeslidercolor": "themecolor.live_control_fg",
     "activetricolor": "themecolor.live_control_fg",
@@ -586,270 +497,6 @@ def apply_theme_dynamic_root(rp):
     # has been removed.
 
 
-def apply_theme_dynamic_mapbutton(mp):
-    """Bind MapButton controls directly to native dynamic theme expressions.
-
-    SlotStore sends mapped/unmapped Map-button colours directly using Live's
-    dynamic colour names on outlet 7 (p Mapping outlet 1 -> Map live.text).
-    """
-    def apply_exprs(bid, mapping):
-        box = top_box(mp, bid)
-        for attr, expression in mapping.items():
-            set_color_expression(box, attr, expression)
-
-    apply_exprs("obj-19", {
-        "textcolor": "themecolor.live_lcd_control_fg",
-        "activetextcolor": "themecolor.live_lcd_control_fg",
-        "activetextoncolor": "themecolor.live_lcd_bg",
-        "activebgoncolor": "themecolor.live_lcd_control_fg",
-        "bordercolor": "themecolor.live_lcd_control_fg",
-        "focusbordercolor": "themecolor.live_lcd_control_fg",
-    })
-    map_btn_box = top_box(mp, "obj-19")
-    for attr in ("bgcolor", "bgoncolor"):
-        map_btn_box[attr] = list(CLEAR)
-        map_btn_box.get("saved_attribute_attributes", {}).pop(attr, None)
-    apply_exprs("obj-15", {
-        "lcdcolor": "themecolor.live_lcd_control_fg",
-        "textcolor": "themecolor.live_lcd_control_fg",
-        "activetextcolor": "themecolor.live_lcd_control_fg",
-        "bordercolor": "themecolor.live_lcd_control_fg",
-        "focusbordercolor": "themecolor.live_lcd_control_fg",
-    })
-    for bid in ("obj-20", "obj-26"):
-        apply_exprs(bid, {
-            "bgcolor": "themecolor.live_lcd_bg",
-            "activebgcolor": "themecolor.live_lcd_bg",
-            "textcolor": "themecolor.live_lcd_control_fg",
-            "activetricolor": "themecolor.live_lcd_control_fg",
-            "activetricolor2": "themecolor.live_lcd_control_fg",
-            "tricolor2": "themecolor.live_lcd_control_fg",
-        })
-
-    def dyn(patcher_name, box_id, text):
-        patcher = find_box_by_text(mp, patcher_name)["patcher"]
-        top_box(patcher, box_id)["text"] = text
-
-    dyn("p color", "obj-9", f'activebgoncolor {DYN_DARK}')
-    dyn("p color", "obj-2", f'activebgoncolor {DYN_YELLOW}')
-
-
-def cleanup_legacy_mapbutton(mp, js_id, r_reply_id, s_hub_id, r_tracks_id, pm_inlet_id):
-    """Remove legacy bypass/UI plumbing left unreachable after Bypass removal."""
-    # MapButton root: unused inlets (offset, bypass, Range bypass), unused
-    # outlets (old p looks output obj-2 and the now-removed Range~ display
-    # feedback obj-21), and the now-dead thispatcher.
-    remove_patcher_boxes(mp, {
-        "obj-3", "obj-5", "obj-8", "obj-23", "obj-31", "obj-6", "obj-10",
-        "obj-2", "obj-21",
-    })
-
-    mapping = find_box_by_text(mp, "p Mapping")["patcher"]
-    rebuild_mapbutton_mapping(
-        mapping, js_id, r_reply_id, s_hub_id, r_tracks_id, pm_inlet_id,
-    )
-    for msg_id in ("obj-63", "obj-65"):
-        set_msg(top_box(mapping, msg_id), "0.", "0.22041")
-
-    states = find_box_by_text(mp, "p changeButtonStates")["patcher"]
-    # p changeButtonStates: dead bypass inlet branch, dead X-colour outlet
-    # chain, unused ignoreclick branch and unused t i.
-    remove_patcher_boxes(states, {
-        "obj-11", "obj-12", "obj-14", "obj-3", "obj-21", "obj-24",
-        "obj-6", "obj-10", "obj-4", "obj-18",
-    })
-    top_box(states, "obj-2")["text"] = (
-        "Compare incoming text to Map: toggle Unmap visibility and Map button highlight"
-    )
-
-    # Range~: remove the old Bypass / target-ID gate chain and the obsolete
-    # target-value display read path (Map8 no longer feeds target read-back to
-    # the Macro controls; that stale base value used to overwrite the restored
-    # Macro value). Only the min/max read path and scaler remain.
-    rangep = find_box_by_text(mp, "patcher Range~")["patcher"]
-    remove_patcher_boxes(rangep, {
-        "obj-26", "obj-29", "obj-30", "obj-34", "obj-74", "obj-75",
-        "obj-76", "obj-77", "obj-73", "obj-32",
-        "obj-62", "obj-35", "obj-33", "obj-36", "obj-70", "obj-71",
-        "obj-72", "obj-37",
-    })
-    cleanup_range_patcher(rangep)
-    range_ids = {h["box"]["id"] for h in rangep["boxes"]}
-    for keep in (
-        "obj-22", "obj-8", "obj-6", "obj-51", "obj-31", "obj-129",
-        "obj-130", "obj-133",
-    ):
-        assert keep in range_ids, keep
-    range_box = next(
-        h["box"] for h in mp["boxes"] if h["box"].get("text") == "patcher Range~"
-    )
-    assert range_box["numoutlets"] == 6
-    assert len(range_box["outlettype"]) == 6
-    range_box["numinlets"] = 4
-    range_box["numoutlets"] = 1
-    range_box["outlettype"] = ["float"]
-    range_inlets = sorted(
-        (h["box"]["patching_rect"][0], h["box"]["id"]) for h in rangep["boxes"]
-        if h["box"].get("maxclass") == "inlet"
-    )
-    assert [x[1] for x in range_inlets] == ["obj-22", "obj-8", "obj-6", "obj-51"], range_inlets
-    scaled_wires = 0
-    for ln in mp["lines"]:
-        pl = ln["patchline"]
-        if pl["source"] == ["obj-28", 1] and pl["destination"] == ["obj-29", 0]:
-            pl["source"][1] = 0
-            scaled_wires += 1
-    assert scaled_wires == 1, scaled_wires
-
-    # p changeButtonStates lost its 3rd outlet (old index 2), so remap the
-    # MapButton root outlets that use old indices 3 and 4.
-    cbs_id = next(
-        h["box"]["id"] for h in mp["boxes"]
-        if h["box"].get("text") == "p changeButtonStates"
-    )
-    for ln in mp["lines"]:
-        pl = ln["patchline"]
-        if pl["source"][0] == cbs_id:
-            if pl["source"][1] == 3:
-                pl["source"][1] = 2
-            elif pl["source"][1] == 4:
-                pl["source"][1] = 3
-            else:
-                assert pl["source"][1] in (0, 1), pl
-
-    # The added slot-index inlet shifts from 5th to 4th after obj-52 removal.
-    mapping_id = next(
-        h["box"]["id"] for h in mp["boxes"]
-        if h["box"].get("text") == "p Mapping"
-    )
-    for ln in mp["lines"]:
-        pl = ln["patchline"]
-        if pl["destination"][0] == mapping_id and pl["destination"][1] == 4:
-            pl["destination"][1] = 3
-    # Range~ layout places the clear inlet left of the Map Toggle inlet, so
-    # swap the two MapButton -> p Mapping wires to match the new inlet order.
-    swapped = 0
-    for ln in mp["lines"]:
-        pl = ln["patchline"]
-        if pl["destination"][0] == mapping_id and pl["destination"][1] in (1, 2):
-            pl["destination"][1] = 3 - pl["destination"][1]
-            swapped += 1
-    assert swapped == 2, swapped
-    # The p Mapping layout orders outlets as target id, display (obj-9),
-    # disarm (obj-4), colour (obj-39), so remap the MapButton root cords.
-    out_rewired = 0
-    for ln in mp["lines"]:
-        pl = ln["patchline"]
-        if pl["source"][0] != mapping_id:
-            continue
-        idx = pl["source"][1]
-        dest = pl["destination"][0]
-        if idx == 0:
-            continue
-        if dest in ("obj-4", "obj-9"):
-            assert idx == 2, pl
-            pl["source"][1] = 1
-        elif dest == "obj-19":
-            if idx == 1:
-                pl["source"][1] = 3
-            elif idx == 3:
-                pl["source"][1] = 2
-            else:
-                raise AssertionError(pl)
-        else:
-            raise AssertionError(pl)
-        out_rewired += 1
-    assert out_rewired == 4, out_rewired
-
-    # Remove dead colour-message plumbing from the MapButton:
-    # - p mapped only emitted colour strings into a button that ignores the
-    #   payload; feed the Map button's item outlet straight to the refresh
-    #   button instead.
-    # - p changeButtonStates only sent static textcolor and duplicate Map
-    #   state colours; controls now use native expressions and SlotStore
-    #   owns the real mapped/unmapped state colours.
-    remove_patcher_boxes(mp, {"obj-7"})
-    mp["lines"].append(line("obj-19", 1, "obj-12", 0))
-    remove_patcher_boxes(states, {
-        "obj-7", "obj-9", "obj-15", "obj-20", "obj-22", "obj-23", "obj-5",
-    })
-
-    # p changeButtonStates is now a 2-outlet patcher (hidden/ignoreclick/
-    # active -> X, mapped-state trigger -> sel 1 -> p color). Reindex its
-    # outgoing cords and drop the colour-bus cords to the root outlet and
-    # Max/Min numboxes.
-    kept_lines = []
-    cbs_out_counts = {0: 0, 1: 0, 2: 0, 3: 0}
-    for ln in mp["lines"]:
-        pl = ln["patchline"]
-        if pl["source"][0] == cbs_id:
-            idx = pl["source"][1]
-            dest = pl["destination"]
-            cbs_out_counts[idx] = cbs_out_counts.get(idx, 0) + 1
-            if idx == 0:
-                assert dest[0] in ("obj-18", "obj-20", "obj-26"), pl
-                continue
-            if idx == 2:
-                assert dest[0] == "obj-19", pl
-                continue
-            if idx == 1:
-                assert dest[0] == "obj-15", pl
-                pl["source"][1] = 0
-            elif idx == 3:
-                assert dest[0] == "obj-11", pl
-                pl["source"][1] = 1
-            else:
-                raise AssertionError(pl)
-        kept_lines.append(ln)
-    mp["lines"] = kept_lines
-    assert cbs_out_counts == {0: 3, 1: 1, 2: 1, 3: 1}, cbs_out_counts
-    remove_patcher_boxes(mp, {"obj-18"})
-
-    # Keep subpatcher port metadata accurate after outlet removal.
-    for name, nin, nout in (("p Mapping", 4, 4), ("p changeButtonStates", 1, 2)):
-        box = next(h["box"] for h in mp["boxes"] if h["box"].get("text") == name)
-        box["numinlets"] = nin
-        box["numoutlets"] = nout
-        if isinstance(box.get("outlettype"), list):
-            box["outlettype"] = box["outlettype"][:nout]
-        if name == "p Mapping":
-            box["outlettype"] = ["", "", "", ""]
-
-    # Sanity: no legacy bypass/offset inlet or dead outlet remains.
-    mp_inlets = sorted(
-        [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mp["boxes"]
-         if h["box"].get("maxclass") == "inlet"]
-    )
-    assert [x[1] for x in mp_inlets] == ["obj-1", "obj-134"], mp_inlets
-    mp_outlets = sorted(
-        [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mp["boxes"]
-         if h["box"].get("maxclass") == "outlet"]
-    )
-    assert mp_outlets == [], mp_outlets
-    pm_inlets = {h["box"]["id"] for h in mapping["boxes"] if h["box"].get("maxclass") == "inlet"}
-    assert pm_inlets == {"obj-12", "obj-20", "obj-10", pm_inlet_id}, pm_inlets
-    pm_outlets = {h["box"]["id"] for h in mapping["boxes"] if h["box"].get("maxclass") == "outlet"}
-    assert pm_outlets == {"obj-1", "obj-4", "obj-9", "obj-39"}, pm_outlets
-    cbs_outlets = sorted(
-        [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in states["boxes"]
-         if h["box"].get("maxclass") == "outlet"]
-    )
-    assert [x[1] for x in cbs_outlets] == ["obj-37", "obj-19"], cbs_outlets
-    mp_cords = cord_set(mp["lines"])
-    assert (("obj-19", 1), ("obj-12", 0)) in mp_cords
-    assert not any(
-        c[0][0] == "obj-7" or c[1][0] == "obj-7" or c[0][0] == "obj-18"
-        or c[1][0] == "obj-18"
-        for c in mp_cords
-    )
-    assert not any(
-        h["box"].get("text") == "p inactive" for h in mp["boxes"]
-    )
-    assert not any(
-        h["box"].get("text") == "p mapped" for h in mp["boxes"]
-    )
-
-
 def main() -> int:
     old_bytes = BASE.read_bytes()
     print(f"base: {BASE} ({len(old_bytes)} bytes, sha256={sha256(old_bytes)})")
@@ -874,9 +521,7 @@ def main() -> int:
         "ArrowOff.svg",
     ], old_names
     old_root_obj = json.loads(entries[0]["payload"].rstrip(b"\0").decode("utf-8"))
-    old_mb_obj = json.loads(entries[1]["payload"].decode("utf-8"))
     root = copy.deepcopy(old_root_obj)
-    mb = copy.deepcopy(old_mb_obj)
 
     # =====================================================================
     # ROOT: remove Bypass numbers/toggles, titles, collapse machinery
@@ -1162,228 +807,11 @@ def main() -> int:
     ]
 
     # =====================================================================
-    # MAPBUTTON: SlotStore, remote persistence/recovery, X unmap, labels
+    # MAPBUTTON: shared canonical patcher
     # =====================================================================
-    bp_alloc = IdAlloc(all_ids(old_mb_obj))
+    mb = load_shared_mapbutton_patcher(MAPBUTTON_FALLBACK)
     mp = mb["patcher"]
-    assert mp.get("bgcolor") == [0.094118, 0.117647, 0.137255, 1.0]
-    assert mp.get("editing_bgcolor") == [0.094118, 0.117647, 0.137255, 1.0]
 
-    map_font_btn = top_box(mp, "obj-19")
-    assert map_font_btn["maxclass"] == "live.text" and map_font_btn.get("text") == "Map"
-    assert map_font_btn.get("fontname") == "Arial Bold", map_font_btn.get("fontname")
-    for font_key in ("fontname", "fontface", "fontsize"):
-        map_font_btn.pop(font_key, None)
-
-    mapping_trail, mapping_box = find_p_mapping(mp)
-    pm = mapping_box["patcher"]
-    pm_boxes_by_id = {h["box"]["id"]: h["box"] for h in pm["boxes"]}
-    assert pm_boxes_by_id["obj-57"]["text"] == "patcher Map"
-    assert pm_boxes_by_id["obj-18"]["text"] == "live.observer id"
-    assert pm_boxes_by_id["obj-14"]["text"] == "id 0"
-    assert pm_boxes_by_id["obj-84"]["text"] == "p getParamInfo"
-    assert pm_boxes_by_id["obj-15"]["text"] == "zl compare text Map"
-    assert pm_boxes_by_id["obj-8"]["text"] == "js stringFormat.js"
-    assert pm_boxes_by_id["obj-8"]["numinlets"] == 1
-    pm_boxes_by_id["obj-8"]["numinlets"] = 2
-    assert pm_boxes_by_id["obj-9"]["maxclass"] == "outlet"
-    remote_box = pm_boxes_by_id["obj-121"]
-    assert remote_box["text"] == "live.remote~"
-
-    # new 5th inlet on MapButton root -> new 5th inlet in p Mapping -> JS slot index
-    mb_inlet_id = bp_alloc.take(); ids_allocated.append(mb_inlet_id)
-    mb_inlet = inlet_box(mb_inlet_id, [900.0, 16.246643, 18.0, 18.0])
-    mp["boxes"].append(mb_inlet)
-    mp["lines"].append(line(mb_inlet_id, 0, mapping_box["id"], 4))
-
-    pm_inlet_id = bp_alloc.take(); ids_allocated.append(pm_inlet_id)
-    js_id = bp_alloc.take(); ids_allocated.append(js_id)
-    r_reply_id = bp_alloc.take(); ids_allocated.append(r_reply_id)
-    s_hub_id = bp_alloc.take(); ids_allocated.append(s_hub_id)
-    # Reserved IDs keep subsequent allocated object IDs stable; these legacy
-    # helper boxes are no longer emitted by rebuild_mapbutton_mapping.
-    tb_unmap_id = bp_alloc.take(); ids_allocated.append(tb_unmap_id)
-    r_tracks_id = bp_alloc.take(); ids_allocated.append(r_tracks_id)
-    remote_route_id = bp_alloc.take(); ids_allocated.append(remote_route_id)
-    remote_sel_id = bp_alloc.take(); ids_allocated.append(remote_sel_id)
-    remote_prepend_id = bp_alloc.take(); ids_allocated.append(remote_prepend_id)
-
-    pm_inlet = inlet_box(pm_inlet_id, [1130.0, 23.0, 18.0, 18.0])
-    js_box = newobj(js_id, f"js {SLOT_NAME}", [920.0, 176.0, 280.0, 20.0], 8, 8, ["", "", "", "", "", "", "", ""])
-    r_reply_box = newobj(r_reply_id, f"r {S_REPLY}", [920.0, 108.0, 150.0, 20.0])
-    s_hub_box = newobj(s_hub_id, f"s {S_HUB}", [920.0, 142.0, 130.0, 20.0])
-    r_tracks_box = newobj(r_tracks_id, f"r {S_TRACKS}", [1090.0, 108.0, 160.0, 20.0])
-    pm["boxes"].extend([
-        pm_inlet, js_box, r_reply_box, s_hub_box, r_tracks_box,
-    ])
-    remote_box.setdefault("saved_object_attributes", {})["_persistence"] = 1
-
-    # X: hidden one-click native Envelope Follower-style unmap control
-    x_button = top_box(mp, "obj-15")
-    assert x_button["maxclass"] == "live.text" and x_button.get("text") == "X"
-    assert x_button.get("mode") in (None, 1), x_button.get("mode")
-    x_button["mode"] = 0
-    assert "hidden" not in x_button
-    x_button["hidden"] = 1
-    assert x_button.get("presentation_rect") == [84.0, 1.0, 15.0, 15.0]
-    assert "fontsize" not in x_button
-    x_button["texton"] = "x"
-    x_button["appearance"] = 2
-    x_button["fontsize"] = 6.0
-    x_button["usepicture"] = 1
-    x_button["pictures"] = ["multimap-unmap.svg", "multimap-unmap.svg"]
-    x_button["remapsvgcolors"] = 1
-    x_button["usesvgviewbox"] = 1
-    for bg_key in (
-        "bgcolor", "bgoncolor", "activebgcolor", "activebgoncolor",
-        "lcdbgcolor", "inactivelcdcolor",
-    ):
-        x_button[bg_key] = list(CLEAR)
-    for fg_key in (
-        "lcdcolor", "textcolor", "activetextcolor", "activetextoncolor",
-        "bordercolor", "focusbordercolor",
-    ):
-        x_button[fg_key] = list(YELLOW)
-
-    mp_cords_before = cord_set(mp["lines"])
-    assert (("obj-9", 2), ("obj-15", 0)) in mp_cords_before
-    assert (("obj-31", 0), ("obj-15", 0)) in mp_cords_before
-    mp["lines"] = [
-        ln for ln in mp["lines"]
-        if not (
-            ln["patchline"]["source"] == ["obj-9", 2]
-            and ln["patchline"]["destination"] == ["obj-15", 0]
-        )
-    ]
-    mp["lines"] = [
-        ln for ln in mp["lines"]
-        if not (
-            ln["patchline"]["source"] == ["obj-31", 0]
-            and ln["patchline"]["destination"] == ["obj-15", 0]
-        )
-    ]
-
-    x_zero_id = bp_alloc.take(); ids_allocated.append(x_zero_id)
-    x_zero_box = newmsg(x_zero_id, "0", [300.0, 102.0, 20.0, 20.0])
-    mp["boxes"].append(x_zero_box)
-    mapping_id = mapping_box["id"]
-    assert (("obj-15", 0), (mapping_id, 2)) in mp_cords_before
-    mp["lines"] = [
-        ln for ln in mp["lines"]
-        if not (
-            ln["patchline"]["source"] == ["obj-15", 0]
-            and ln["patchline"]["destination"] == [mapping_id, 2]
-        )
-    ]
-    mp["lines"].extend([
-        line("obj-15", 0, x_zero_id, 0),
-        line(x_zero_id, 0, mapping_id, 2),
-    ])
-    mp_cords_after = cord_set(mp["lines"])
-    assert (("obj-15", 0), (x_zero_id, 0)) in mp_cords_after
-    assert ((x_zero_id, 0), (mapping_id, 2)) in mp_cords_after
-    assert (("obj-15", 0), (mapping_id, 2)) not in mp_cords_after
-
-    # p changeButtonStates: X hidden/ignoreclick when unmapped, shown when mapped
-    cbs_candidates = [
-        h["box"] for h in mp["boxes"]
-        if h["box"].get("text") == "p changeButtonStates" and "patcher" in h["box"]
-    ]
-    assert len(cbs_candidates) == 1, len(cbs_candidates)
-    cbs = cbs_candidates[0]["patcher"]
-    cbs_old = cord_set(cbs["lines"])
-    assert (("obj-18", 0), ("obj-37", 0)) in cbs_old
-    cbs["lines"] = [
-        ln for ln in cbs["lines"]
-        if not (
-            ln["patchline"]["source"] == ["obj-18", 0]
-            and ln["patchline"]["destination"] == ["obj-37", 0]
-        )
-    ]
-    cbs_cords = cord_set(cbs["lines"])
-    assert (("obj-18", 0), ("obj-37", 0)) not in cbs_cords
-
-    def find_cbs_msg(txt):
-        matches = [
-            h["box"] for h in cbs["boxes"]
-            if h["box"].get("maxclass") == "message" and h["box"].get("text") == txt
-        ]
-        assert len(matches) == 1, (txt, len(matches))
-        return matches[0]
-
-    active1_box = find_cbs_msg("active 1")
-    active0_box = find_cbs_msg("active 0")
-
-    def add_x_visibility(active_box, hidden_text, ignore_text, y):
-        trig_id = bp_alloc.take(); ids_allocated.append(trig_id)
-        hid_id = bp_alloc.take(); ids_allocated.append(hid_id)
-        ign_id = bp_alloc.take(); ids_allocated.append(ign_id)
-        trig_box = newobj(trig_id, "t b", [36.0, y, 30.0, 20.0])
-        hid_box = newmsg(hid_id, hidden_text, [76.0, y, 72.0, 20.0])
-        ign_box = newmsg(ign_id, ignore_text, [76.0, y + 22.0, 96.0, 20.0])
-        cbs["boxes"].extend([trig_box, hid_box, ign_box])
-        cbs["lines"].extend([
-            line(active_box["id"], 0, trig_id, 0),
-            line(trig_id, 0, hid_id, 0),
-            line(hid_box["box"]["id"], 0, "obj-37", 0),
-            line(trig_id, 0, ign_id, 0),
-            line(ign_box["box"]["id"], 0, "obj-37", 0),
-        ])
-        return hid_box, ign_box
-
-    hidden0_box, ignore0_box = add_x_visibility(active1_box, "hidden 0", "ignoreclick 0", 322.0)
-    hidden1_box, ignore1_box = add_x_visibility(active0_box, "hidden 1", "ignoreclick 1", 388.0)
-    # Do not send active 1/0 to the X live.text: toggling active on a Live UI
-    # object can emit a delayed click/bang when it becomes active again, which
-    # fired the X clear path during the first re-arm after an unmap. hidden
-    # and ignoreclick are sufficient to hide/enable the button.
-    cbs["lines"] = [
-        ln for ln in cbs["lines"]
-        if not (
-            ln["patchline"]["source"][0] in (active1_box["id"], active0_box["id"])
-            and ln["patchline"]["destination"] == ["obj-37", 0]
-        )
-    ]
-    cbs_cords = cord_set(cbs["lines"])
-    for tbox in (hidden0_box, ignore0_box, hidden1_box, ignore1_box):
-        assert ((tbox["box"]["id"], 0), ("obj-37", 0)) in cbs_cords
-    assert ((active1_box["id"], 0), ("obj-37", 0)) not in cbs_cords
-    assert ((active0_box["id"], 0), ("obj-37", 0)) not in cbs_cords
-    assert ((active1_box["id"], 0), (hidden0_box["box"]["id"], 0)) not in cbs_cords
-
-    assert js_box["box"]["numinlets"] == 8
-    assert js_box["box"]["numoutlets"] == 8
-
-    cleanup_legacy_mapbutton(mp, js_id, r_reply_id, s_hub_id, r_tracks_id, pm_inlet_id)
-    range_box = find_box_by_text(mp, "patcher Range~")
-    range_sync = add_range_ready_pulse(
-        range_box["patcher"], bp_alloc, ids_allocated,
-    )
-    old_range_outlets = range_box["numoutlets"]
-    assert range_box["numinlets"] == 4
-    assert len(range_box["outlettype"]) == old_range_outlets
-    range_box["numoutlets"] = old_range_outlets + 1
-    range_box["outlettype"] = ["float", "bang"]
-    assert range_sync["ready_outlet_index"] == old_range_outlets
-    mb_ready_outlet_id = bp_alloc.take(); ids_allocated.append(mb_ready_outlet_id)
-    mp["boxes"].append(outlet_box(mb_ready_outlet_id, [315.0, 344.0, 25.0, 25.0]))
-    mp["lines"].append(line("obj-28", range_sync["ready_outlet_index"], mb_ready_outlet_id, 0))
-    apply_mapbutton_layout(mp, MB_LAYOUT_ALIASES)
-    pm["rect"] = [34.0, 95.0, 1444.0, 853.0]
-    pm_inlets = sorted(
-        [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in pm["boxes"] if h["box"].get("maxclass") == "inlet"]
-    )
-    assert [x[1] for x in pm_inlets] == ["obj-12", "obj-10", "obj-20", pm_inlet_id], pm_inlets
-    mp_inlets = sorted(
-        [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mp["boxes"] if h["box"].get("maxclass") == "inlet"]
-    )
-    assert [x[1] for x in mp_inlets] == ["obj-1", mb_inlet_id], mp_inlets
-
-    # =====================================================================
-    # STYLE + THEME
-    # =====================================================================
-    recolour_mapbutton(mp)
-    apply_theme_dynamic_mapbutton(mp)
     # Keep the root panel last so it sits behind the map buttons in Live.
     panel_holder = next(h for h in rp["boxes"] if h["box"]["id"] == "obj-7")
     rp["boxes"] = [h for h in rp["boxes"] if h["box"]["id"] != "obj-7"] + [panel_holder]
@@ -1457,7 +885,7 @@ def main() -> int:
 
     rrp = re_root["patcher"]
     rmp = re_mb["patcher"]
-    verify_mapbutton_layout(rmp, MB_LAYOUT_ALIASES)
+    verify_shared_mapbutton_patcher(rmp, MAPBUTTON_FALLBACK)
     rrp_boxes = {h["box"]["id"]: h["box"] for h in rrp["boxes"]}
     assert rrp_boxes[lp_tracks_id]["text"] == "live.path live_set"
     assert rrp_boxes[d_path_id]["text"] == "deferlow"
@@ -1478,99 +906,6 @@ def main() -> int:
     assert all(re.match(r"obj-\d+$", i) for i in ids_allocated)
     assert len(ids_allocated) == len(set(ids_allocated))
 
-    # Legacy-cleanup checks after round-trip serialization.
-    rmp_boxes = {h["box"]["id"]: h["box"] for h in rmp["boxes"]}
-    for dead in ("obj-3", "obj-5", "obj-7", "obj-8", "obj-23", "obj-31", "obj-6", "obj-10", "obj-2", "obj-18"):
-        assert dead not in rmp_boxes, ("mapbutton dead box", dead)
-    for dead in (
-        "obj-6", "obj-52", "obj-41", "obj-56", "obj-13", "obj-54", "obj-55", "obj-64",
-        "obj-66", "obj-46", "obj-48", "obj-49", "obj-50", "obj-51", "obj-53",
-        "obj-68", "obj-69", "obj-27",
-    ):
-        assert all(h["box"]["id"] != dead for h in re_pm["boxes"]), ("p Mapping dead box", dead)
-    final_pm_cords = cord_set(re_pm["lines"])
-    assert all(c[0][0] != "obj-6" and c[1][0] != "obj-6" for c in final_pm_cords)
-    assert (("obj-84", 0), ("obj-4", 0)) not in final_pm_cords
-    assert [c[0] for c in final_pm_cords if c[1] == ("obj-4", 0)] == [(js_id, 6)]
-    re_cbs = find_box_by_text(rmp, "p changeButtonStates")["patcher"]
-    for dead in (
-        "obj-11", "obj-12", "obj-14", "obj-3", "obj-21", "obj-24", "obj-6",
-        "obj-10", "obj-4", "obj-18", "obj-5", "obj-7", "obj-9", "obj-15",
-        "obj-20", "obj-22", "obj-23",
-    ):
-        assert all(h["box"]["id"] != dead for h in re_cbs["boxes"]), ("changeButtonStates dead box", dead)
-    re_cbs_outlets = sorted(
-        (h["box"]["patching_rect"][0], h["box"]["id"])
-        for h in re_cbs["boxes"] if h["box"].get("maxclass") == "outlet"
-    )
-    assert [x[1] for x in re_cbs_outlets] == ["obj-37", "obj-19"], re_cbs_outlets
-    re_range = find_box_by_text(rmp, "patcher Range~")["patcher"]
-    for dead in (
-        "obj-26", "obj-29", "obj-30", "obj-34", "obj-74", "obj-75",
-        "obj-76", "obj-77", "obj-73", "obj-32", "obj-62", "obj-35",
-        "obj-33", "obj-36", "obj-70", "obj-71", "obj-72", "obj-37",
-        "obj-1", "obj-5", "obj-15", "obj-16", "obj-24", "obj-40",
-        "obj-41", "obj-42", "obj-18", "obj-25", "obj-28", "obj-54",
-    ):
-        assert all(h["box"]["id"] != dead for h in re_range["boxes"]), ("Range~ dead box", dead)
-    assert [h["box"]["id"] for h in sorted(
-        (h for h in re_range["boxes"] if h["box"].get("maxclass") == "inlet"),
-        key=lambda h: h["box"]["patching_rect"][0],
-    )] == ["obj-22", "obj-8", "obj-6", "obj-51"]
-    re_range_cords = cord_set(re_range["lines"])
-    rs = range_sync
-    # The direct signal path stays intact; each min/max reply updates the
-    # scaling flonum first and then emits a range-ready pulse.
-    re_range_outlets = sorted(
-        (h["box"]["patching_rect"][0], h["box"]["id"])
-        for h in re_range["boxes"] if h["box"].get("maxclass") == "outlet"
-    )
-    assert [x[1] for x in re_range_outlets] == ["obj-19", rs["ready_outlet"]]
-    assert len(re_range_outlets) - 1 == rs["ready_outlet_index"] == 1
-    for cord in (
-        (("obj-133", 0), (rs["min_order"], 0)),
-        ((rs["min_order"], 1), ("obj-60", 0)),
-        ((rs["min_order"], 0), (rs["ready_outlet"], 0)),
-        (("obj-133", 1), (rs["max_order"], 0)),
-        ((rs["max_order"], 1), ("obj-59", 0)),
-        ((rs["max_order"], 0), (rs["ready_outlet"], 0)),
-        (("obj-69", 0), ("obj-19", 0)),
-    ):
-        assert cord in re_range_cords, cord
-    for old in (
-        (("obj-133", 0), ("obj-60", 0)),
-        (("obj-133", 1), ("obj-59", 0)),
-    ):
-        assert old not in re_range_cords, old
-    assert not any(
-        str(h["box"].get("text", "")).startswith("delay") for h in re_range["boxes"]
-    )
-    assert top_box(rmp, mb_ready_outlet_id)["maxclass"] == "outlet"
-    re_mb_cords = cord_set(rmp["lines"])
-    assert (("obj-28", 0), ("obj-29", 0)) in re_mb_cords
-    assert (("obj-28", 1), ("obj-29", 0)) not in re_mb_cords
-    assert (("obj-28", rs["ready_outlet_index"]), (mb_ready_outlet_id, 0)) in re_mb_cords
-    assert find_box_by_text(rmp, "patcher Range~")["numoutlets"] == 2
-    assert not any(h["box"].get("text") == "p inactive" for h in rmp["boxes"])
-    assert not any(h["box"].get("text") == "p mapped" for h in rmp["boxes"])
-    assert (("obj-19", 1), ("obj-12", 0)) in re_mb_cords
-    assert (("obj-9", 0), ("obj-15", 0)) in re_mb_cords
-    assert (("obj-9", 1), ("obj-11", 0)) in re_mb_cords
-    assert not any(c[0][0] == "obj-18" or c[1][0] == "obj-18" for c in re_mb_cords)
-    assert not any(c[0][0] == "obj-7" or c[1][0] == "obj-7" for c in re_mb_cords)
-    re_pm_boxes = {h["box"]["id"]: h["box"] for h in re_pm["boxes"]}
-    assert {z["id"] for z in re_pm_boxes.values() if z.get("maxclass") == "outlet"} == {
-        "obj-1", "obj-4", "obj-9", "obj-39",
-    }
-    final_pm_cords = cord_set(re_pm["lines"])
-    assert (("obj-62", 0), ("obj-65", 0)) in final_pm_cords
-    assert [c[0] for c in final_pm_cords if c[1] == ("obj-121", 1)] == [(js_id, 5)]
-    assert [c[0] for c in final_pm_cords if c[1] == ("obj-1", 0)] == [(js_id, 0)]
-    assert [c[0] for c in final_pm_cords if c[1] == ("obj-18", 1)] == [(js_id, 0)]
-    assert [c[0] for c in final_pm_cords if c[1] == ("obj-9", 0)] == [(js_id, 4)]
-    assert [c[0] for c in final_pm_cords if c[1] == ("obj-39", 0)] == [(js_id, 7)]
-    assert [c[0] for c in final_pm_cords if c[1] == ("obj-4", 0)] == [(js_id, 6)]
-    assert [c[0] for c in final_pm_cords if c[1] == (js_id, 3)] == [("obj-10", 0)]
     assert not any(box.get("text") == "p looks" for box in rrp_boxes.values())
     re_root_cords = cord_set(rrp["lines"])
     for bid, slot in MAP_INSTANCES:
@@ -1796,70 +1131,6 @@ def main() -> int:
             assert box.get("appearance") == 1, box.get("id")
             assert_color(box["activebgcolor"], CLEAR)
 
-    # MapButton X / Map / Min-Max / Range~ checks
-    re_x = top_box(rmp, "obj-15")
-    assert re_x["maxclass"] == "live.text" and re_x.get("text") == "X"
-    assert re_x.get("texton") == "x" and re_x.get("appearance") == 2
-    assert re_x.get("fontsize") == 6.0 and re_x.get("mode") == 0 and re_x.get("hidden") == 1
-    assert re_x.get("usepicture") == 1
-    assert re_x.get("pictures") == ["multimap-unmap.svg", "multimap-unmap.svg"]
-    assert re_x.get("remapsvgcolors") == 1 and re_x.get("usesvgviewbox") == 1
-    assert re_x.get("presentation_rect") == [84.0, 1.0, 15.0, 15.0]
-    for bg_key in (
-        "bgcolor", "bgoncolor", "activebgcolor", "activebgoncolor",
-        "lcdbgcolor", "inactivelcdcolor",
-    ):
-        assert_color(re_x[bg_key], CLEAR)
-    for fg_key in (
-        "lcdcolor", "textcolor", "activetextcolor", "activetextoncolor",
-        "bordercolor", "focusbordercolor",
-    ):
-        assert_color(re_x[fg_key], YELLOW)
-    assert (("obj-9", 2), ("obj-15", 0)) not in cord_set(rmp["lines"])
-    assert (("obj-31", 0), ("obj-15", 0)) not in cord_set(rmp["lines"])
-    assert (("obj-9", 0), ("obj-15", 0)) in cord_set(rmp["lines"])
-
-    re_map = top_box(rmp, "obj-19")
-    for font_key in ("fontname", "fontface", "fontsize"):
-        assert font_key not in re_map, (font_key, re_map.get(font_key))
-    for key, value in (
-        ("activebgcolor", CLEAR), ("activebgoncolor", YELLOW),
-        ("bgcolor", CLEAR), ("bgoncolor", CLEAR),
-        ("bordercolor", YELLOW), ("focusbordercolor", YELLOW),
-        ("textcolor", YELLOW), ("activetextcolor", YELLOW),
-        ("activetextoncolor", DARK_TEXT),
-    ):
-        assert_color(re_map[key], value)
-    for bid in ("obj-20", "obj-26"):
-        box = top_box(rmp, bid)
-        assert_color(box["activebgcolor"], CLEAR)
-        assert_color(box["activetricolor"], YELLOW)
-        assert_color(box["activetricolor2"], YELLOW)
-        assert_color(box["bordercolor"], CLEAR)
-        assert_color(box["focusbordercolor"], CLEAR)
-        assert_color(box["textcolor"], YELLOW)
-        assert_color(box["tricolor2"], YELLOW)
-    rangep = find_box_by_text(rmp, "patcher Range~")["patcher"]
-    re_range_grad = top_box(rangep, "obj-27")
-    assert_color(re_range_grad["bgcolor"], YELLOW)
-    assert_color(re_range_grad["bgcolor2"], BLACK)
-    assert_color(re_range_grad["bgfillcolor_color"], BLACK)
-    assert_color(re_range_grad["bgfillcolor_color1"], YELLOW)
-    assert_color(re_range_grad["bgfillcolor_color2"], BLACK)
-
-    def collect_cords(patcher):
-        out = []
-        for h in patcher.get("lines", []):
-            if "color" in h["patchline"]:
-                out.append(h["patchline"]["color"])
-        for h in patcher.get("boxes", []):
-            if "patcher" in h["box"]:
-                out.extend(collect_cords(h["box"]["patcher"]))
-        return out
-
-    re_cords = collect_cords(rmp)
-    assert re_cords == [], re_cords
-
     # dynamic theme checks
     allowed_root_dyn = {DYN_YELLOW, DYN_BLUE, DYN_DARK, DYN_TEXT, DYN_INACTIVE}
     allowed_mb_dyn = {DYN_YELLOW, DYN_DARK, DYN_TEXT, DYN_TEXT_BG}
@@ -1937,61 +1208,6 @@ def main() -> int:
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
     assert color_expressions(panel) == {"bgfillcolor": "themecolor.live_lcd_bg"}
     assert colour_attrs_targeting(rrp, ["obj-7"]) == {}
-
-    map_expr_expected = {
-        "textcolor": "themecolor.live_lcd_control_fg",
-        "activetextcolor": "themecolor.live_lcd_control_fg",
-        "activetextoncolor": "themecolor.live_lcd_bg",
-        "activebgoncolor": "themecolor.live_lcd_control_fg",
-        "bordercolor": "themecolor.live_lcd_control_fg",
-        "focusbordercolor": "themecolor.live_lcd_control_fg",
-    }
-    assert colour_attrs_targeting(rmp, ["obj-19"]) == {}
-    assert color_expressions(top_box(rmp, "obj-19")) == map_expr_expected
-    assert "activebgcolor" not in color_expressions(top_box(rmp, "obj-19"))
-
-    pm_state = find_box_by_text(rmp, "p Mapping")["patcher"]
-    pm_state_boxes = {h["box"]["id"]: h["box"] for h in pm_state["boxes"]}
-    for bid in ("obj-60", "obj-59", "obj-42", "obj-43", "obj-15", "obj-21"):
-        assert bid not in pm_state_boxes, ("p Mapping legacy colour box", bid)
-    assert len(pm_state["boxes"]) == 21, len(pm_state["boxes"])
-    assert len(pm_state["lines"]) == 26, len(pm_state["lines"])
-    js_src = SLOT_JS_PATH.read_text(encoding="utf-8")
-    assert '"activetextcolor", "LCD Background"' in js_src
-    assert '"activebgcolor", "LCD Text / Icon"' in js_src
-    assert '"activetextcolor", "LCD Text / Icon"' in js_src
-    assert '"activebgcolor", 0, 0, 0, 0' in js_src
-    mb_cords = cord_set(rmp["lines"])
-    assert (("obj-29", 3), ("obj-19", 0)) in mb_cords
-    pm_state_msgs = sorted(
-        h["box"].get("text", "") for h in pm_state["boxes"]
-        if h["box"].get("maxclass") == "message"
-    )
-    assert pm_state_msgs == ["0.22041", "0.22041"], pm_state_msgs
-    pm_state_cords = cord_set(pm_state["lines"])
-    assert ((js_id, 7), ("obj-39", 0)) in pm_state_cords
-    assert ((js_id, 4), ("obj-9", 0)) in pm_state_cords
-    assert ((js_id, 5), ("obj-121", 1)) in pm_state_cords
-    x_expr_expected = {
-        "lcdcolor": "themecolor.live_lcd_control_fg",
-        "textcolor": "themecolor.live_lcd_control_fg",
-        "activetextcolor": "themecolor.live_lcd_control_fg",
-        "bordercolor": "themecolor.live_lcd_control_fg",
-        "focusbordercolor": "themecolor.live_lcd_control_fg",
-    }
-    assert colour_attrs_targeting(rmp, ["obj-15"]) == {}
-    assert color_expressions(top_box(rmp, "obj-15")) == x_expr_expected
-    minmax_expr_expected = {
-        "bgcolor": "themecolor.live_lcd_bg",
-        "activebgcolor": "themecolor.live_lcd_bg",
-        "textcolor": "themecolor.live_lcd_control_fg",
-        "activetricolor": "themecolor.live_lcd_control_fg",
-        "activetricolor2": "themecolor.live_lcd_control_fg",
-        "tricolor2": "themecolor.live_lcd_control_fg",
-    }
-    for bid in ("obj-20", "obj-26"):
-        assert colour_attrs_targeting(rmp, [bid]) == {}
-        assert color_expressions(top_box(rmp, bid)) == minmax_expr_expected, bid
 
     # No colour loadbang / startup colour-message blocks remain.
     for label, patcher in (("root", rrp), ("mapbutton", rmp)):
