@@ -437,7 +437,6 @@ MAP8_SUBPATCHER_FIXED_RECTS = {
     "trig": [641.2370774745941, 82.47422218322754, 70.0, 20.0],
     "expr": [551.5463608503342, 119.58762216567993, 160.0, 20.0],
     "sel": [551.5463608503342, 154.63916659355164, 120.0, 20.0],
-    "send": [351.5463720560074, 119.58762216567993, 180.0, 20.0],
     "state_trigger_0": [72.0, 223.0, 70.0, 20.0],
     "state_trigger_1": [416.0, 223.0, 70.0, 20.0],
     "state_trigger_2": [774.0, 227.0, 70.0, 20.0],
@@ -476,7 +475,6 @@ MAP8_SUBPATCHER_CHUNK_RECTS = {
 
 MAP8_SUBPATCHER_LINE_ROUTING = {
     ("inlet_details", 0, "expr", 0): {"order": 0},
-    ("inlet_details", 0, "send", 0): {"order": 1},
     ("state_trigger_0", 1, "chunk_0_0", 0): {
         "midpoints": [132.5, 246.0, 132.01552271842957, 246.0], "order": 3,
     },
@@ -538,15 +536,15 @@ def collapse_ui_root_layout(origin_x):
     return {
         "subpatcher": [origin_x, -111.0, 130.0, 20.0],
         "live_this": [origin_x, -61.0, 77.0, 20.0],
-        "thispatcher": [origin_x + 106.0, -61.0, 90.0, 20.0],
-        "pattr_map": [origin_x, -1.0, 341.0, 20.0],
-        "route_map": [origin_x, 25.0, 90.0, 20.0],
-        "map_toggle": [origin_x, 53.0, 44.0, 15.0],
-        "set_map": [origin_x + 42.0, 87.0, 45.0, 20.0],
-        "pattr_details": [origin_x + 368.0, -1.0, 309.0, 20.0],
-        "route_details": [origin_x + 368.0, 32.0, 90.0, 20.0],
-        "details_toggle": [origin_x + 368.0, 61.0, 44.0, 15.0],
-        "set_details": [origin_x + 449.0, 103.0, 90.0, 20.0],
+        "thispatcher": [origin_x + 111.0, -61.0, 90.0, 20.0],
+        "pattr_details": [origin_x, -3.0, 309.0, 20.0],
+        "route_details": [origin_x, 30.0, 90.0, 20.0],
+        "details_toggle": [origin_x, 59.0, 44.0, 15.0],
+        "set_details": [origin_x + 81.0, 101.0, 90.0, 20.0],
+        "pattr_map": [origin_x + 339.0, -3.0, 341.0, 20.0],
+        "route_map": [origin_x + 339.0, 23.0, 90.0, 20.0],
+        "map_toggle": [origin_x + 339.0, 51.0, 44.0, 15.0],
+        "set_map": [origin_x + 381.0, 85.0, 45.0, 20.0],
     }
 
 
@@ -873,19 +871,15 @@ def add_details_collapse_ui(
         sel_id, "sel 0 1 2 3", sel_rect, 5, 5,
         ["bang", "bang", "bang", "bang", ""],
     )
-    send_id, send_rect = inner_take(180.0)
-    send_box = newobj(send_id, "s ---mapmods_details", send_rect, 1, 0, [])
-
     inner_boxes = [inlet_details_box, inlet_map_box]
     inner_lines = [
         line(inlet_details_id, 0, expr_id, 0),
-        line(inlet_details_id, 0, send_id, 0),
         line(inlet_map_id, 0, trig_id, 0),
         line(trig_id, 1, expr_id, 1),
         line(trig_id, 0, expr_id, 0),
         line(expr_id, 0, sel_id, 0),
     ]
-    inner_boxes.extend([trig_box, expr_box, sel_box, send_box])
+    inner_boxes.extend([trig_box, expr_box, sel_box])
 
     layout_roles = {
         "inlet_details": inlet_details_box,
@@ -895,7 +889,6 @@ def add_details_collapse_ui(
         "trig": trig_box,
         "expr": expr_box,
         "sel": sel_box,
-        "send": send_box,
     }
 
     def rect_text(target_rect):
@@ -1019,7 +1012,6 @@ def add_details_collapse_ui(
     else:
         line_routing = {
             ("inlet_details", 0, "expr", 0): {"order": 0},
-            ("inlet_details", 0, "send", 0): {"order": 1},
         }
         for state, entries in enumerate(chunk_entries):
             trigger_role = f"state_trigger_{state}"
@@ -1119,58 +1111,76 @@ def add_details_collapse_ui(
         "state_message_ids": state_message_ids,
     }
 
-def add_mapbutton_details_filter(
-    mp,
-    alloc,
-    allocated,
-    *,
-    numbox_ids=("obj-20", "obj-26"),
-    origin_x=1120.0,
-    origin_y=-120.0,
-):
-    """Receive the details show/hide state inside each MapButton subpatcher."""
-    row = 0
+RANGE_PATCHER_COMMENTS = {"obj-2", "obj-12", "obj-38", "obj-39"}
+RANGE_PATCHER_RECTS = {
+    "obj-2": [21.0, 13.0, 69.0, 18.0],
+    "obj-3": [168.0, 472.0, 56.0, 20.0],
+    "obj-6": [152.0, 32.0, 18.0, 18.0],
+    "obj-8": [112.0, 32.0, 18.0, 18.0],
+    "obj-9": [147.5, 158.0, 36.0, 20.0],
+    "obj-10": [187.5, 158.0, 36.0, 20.0],
+    "obj-11": [52.0, 392.0, 50.0, 20.0],
+    "obj-12": [180.0, 13.0, 54.0, 18.0],
+    "obj-13": [116.0, 543.0, 32.5, 20.0],
+    "obj-19": [116.0, 624.0, 48.0, 48.0],
+    "obj-22": [48.0, 32.0, 18.0, 18.0],
+    "obj-27": [64.0, 208.0, 50.0, 20.0],
+    "obj-31": [192.0, 59.0, 67.0, 20.0],
+    "obj-38": [108.0, 13.0, 28.0, 18.0],
+    "obj-39": [148.0, 13.0, 30.0, 18.0],
+    "obj-49": [168.0, 289.0, 159.0, 20.0],
+    "obj-50": [168.0, 324.0, 169.0, 20.0],
+    "obj-51": [192.0, 32.0, 18.0, 18.0],
+    "obj-52": [187.5, 134.0, 39.0, 20.0],
+    "obj-53": [147.5, 134.0, 39.0, 20.0],
+    "obj-55": [168.0, 192.0, 59.0, 20.0],
+    "obj-56": [168.0, 400.0, 39.0, 20.0],
+    "obj-57": [168.0, 361.0, 86.5, 20.0],
+    "obj-58": [264.0, 400.0, 39.0, 20.0],
+    "obj-59": [308.0, 243.0, 39.0, 20.0],
+    "obj-60": [261.0, 243.0, 39.0, 20.0],
+    "obj-61": [264.0, 361.0, 86.5, 20.0],
+    "obj-65": [240.0, 530.0, 50.0, 20.0],
+    "obj-66": [240.0, 502.0, 32.5, 20.0],
+    "obj-67": [168.0, 435.0, 115.0, 20.0],
+    "obj-68": [240.0, 472.0, 32.5, 20.0],
+    "obj-69": [116.0, 575.0, 32.5, 20.0],
+    "obj-129": [240.0, 88.0, 59.0, 20.0],
+    "obj-130": [240.0, 136.0, 59.0, 20.0],
+    "obj-132": [240.0, 112.0, 89.0, 20.0],
+    "obj-133": [240.0, 160.0, 99.0, 20.0],
+}
 
-    def take(text, w, h=20.0, msg=False):
-        nonlocal row
-        bid = alloc.take()
-        allocated.append(bid)
-        rect = [origin_x, origin_y + row * 26.0, w, h]
-        row += 1
-        if msg:
-            return bid, newmsg(bid, text, rect)
-        return bid, newobj(bid, text, rect)
 
-    recv_id, recv_box = take("r ---mapmods_details", 180.0)
-    sel_id, sel_box = take("sel 0 1", 80.0)
-    sel_box["box"]["numinlets"] = 3
-    sel_box["box"]["numoutlets"] = 3
-    sel_box["box"]["outlettype"] = ["bang", "bang", ""]
+def cleanup_range_patcher(rangep):
+    """Remove unused legacy Range~ outputs, comments and monitoring helpers.
 
-    hide0_id, hide0_box = take("hidden 0", 90.0, msg=True)
-    ign0_id, ign0_box = take("ignoreclick 0", 110.0, msg=True)
-    hide1_id, hide1_box = take("hidden 1", 90.0, msg=True)
-    ign1_id, ign1_box = take("ignoreclick 1", 110.0, msg=True)
-
-    mp["boxes"].extend([
-        recv_box, sel_box,
-        hide0_box, ign0_box, hide1_box, ign1_box,
-    ])
-    mp["lines"].append(line(recv_id, 0, sel_id, 0))
-    for out, hide_id, ign_id in ((0, hide0_id, ign0_id), (1, hide1_id, ign1_id)):
-        mp["lines"].append(line(sel_id, out, hide_id, 0))
-        mp["lines"].append(line(sel_id, out, ign_id, 0))
-        for nid in numbox_ids:
-            mp["lines"].append(line(hide_id, 0, nid, 0))
-            mp["lines"].append(line(ign_id, 0, nid, 0))
-    return {
-        "receive": recv_id,
-        "sel": sel_id,
-        "hide0": hide0_id,
-        "ignore0": ign0_id,
-        "hide1": hide1_id,
-        "ignore1": ign1_id,
+    Only the scaled-signal outlet (obj-19) and the added range-ready pulse are
+    consumed by MapButton. Drop the stock raw-signal/scope/target-min/target-max
+    outputs, scope-only arithmetic and non-essential comments, then apply the
+    tidy Range~ patch layout.
+    """
+    present = {h["box"]["id"] for h in rangep["boxes"]}
+    required = {
+        "obj-1", "obj-5", "obj-15", "obj-16", "obj-24",
+        "obj-40", "obj-41", "obj-42",
     }
+    assert required <= present, sorted(required - present)
+    comments_to_remove = {
+        h["box"]["id"] for h in rangep["boxes"]
+        if h["box"].get("maxclass") == "comment"
+        and h["box"]["id"] not in RANGE_PATCHER_COMMENTS
+    }
+    remove_patcher_boxes(rangep, required | comments_to_remove)
+    for holder in rangep["boxes"]:
+        bid = holder["box"]["id"]
+        assert bid in RANGE_PATCHER_RECTS, bid
+        holder["box"]["patching_rect"] = list(RANGE_PATCHER_RECTS[bid])
+    remaining_outlets = sorted(
+        (h["box"]["patching_rect"][0], h["box"]["id"])
+        for h in rangep["boxes"] if h["box"].get("maxclass") == "outlet"
+    )
+    assert [bid for _, bid in remaining_outlets] == ["obj-19"], remaining_outlets
 
 
 def add_range_ready_pulse(rangep, alloc, allocated):
@@ -1207,24 +1217,18 @@ def add_range_ready_pulse(rangep, alloc, allocated):
     ready_outlet_id = alloc.take()
     allocated.append(ready_outlet_id)
     rangep["boxes"].append(
-        outlet_box(ready_outlet_id, [outlet_x + 48.0, 551.0, 18.0, 18.0])
+        outlet_box(ready_outlet_id, [379.0, 622.5, 51.0, 51.0])
     )
 
-    cursor = {"x": 40.0, "y": 590.0}
-
-    def take(text, width, nin, nout, otype):
+    def take(text, rect, nin, nout, otype):
         bid = alloc.take()
         allocated.append(bid)
-        box = newobj(bid, text, [cursor["x"], cursor["y"], width, 20.0], nin, nout, otype)
+        box = newobj(bid, text, list(rect), nin, nout, otype)
         rangep["boxes"].append(box)
-        cursor["x"] += width + 24.0
-        if cursor["x"] > 640.0:
-            cursor["y"] += 26.0
-            cursor["x"] = 40.0
         return bid, box
 
-    min_order_id, _ = take("t b f", 40.0, 1, 2, ["bang", "float"])
-    max_order_id, _ = take("t b f", 40.0, 1, 2, ["bang", "float"])
+    min_order_id, _ = take("t b f", [240.0, 192.0, 40.0, 20.0], 1, 2, ["bang", "float"])
+    max_order_id, _ = take("t b f", [287.0, 192.0, 40.0, 20.0], 1, 2, ["bang", "float"])
 
     # Min/max reply: t b f updates the scaling flonum first (float outlet),
     # then its bang outlet pulses the root source control to re-emit its

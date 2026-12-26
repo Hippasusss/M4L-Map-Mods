@@ -54,7 +54,7 @@ from build_common import (
     apply_mapbutton_layout,
     verify_mapbutton_layout,
     add_details_collapse_ui,
-    add_mapbutton_details_filter,
+    cleanup_range_patcher,
     outlet_box,
     add_range_ready_pulse,
     collapse_ui_root_layout,
@@ -687,6 +687,8 @@ def cleanup_legacy_mapbutton(mp):
     # obj-69 (t b b) only fed msg 0. via its first outlet after the legacy
     # obj-13 target was removed; wire the bang straight through.
     mapping["lines"].append(line("obj-62", 0, "obj-65", 0))
+    for msg_id in ("obj-63", "obj-65"):
+        set_msg(top_box(mapping, msg_id), "0.", "0.22041")
 
     states = find_box_by_text(mp, "p changeButtonStates")["patcher"]
     # p changeButtonStates: dead bypass inlet branch, dead X-colour outlet
@@ -710,6 +712,7 @@ def cleanup_legacy_mapbutton(mp):
         "obj-62", "obj-35", "obj-33", "obj-36", "obj-70", "obj-71",
         "obj-72", "obj-37",
     })
+    cleanup_range_patcher(rangep)
     range_ids = {h["box"]["id"] for h in rangep["boxes"]}
     for keep in (
         "obj-22", "obj-8", "obj-6", "obj-51", "obj-31", "obj-129",
@@ -721,13 +724,21 @@ def cleanup_legacy_mapbutton(mp):
     )
     assert range_box["numoutlets"] == 6
     assert len(range_box["outlettype"]) == 6
-    range_box["numoutlets"] = 5
-    range_box["outlettype"] = range_box["outlettype"][:5]
+    range_box["numinlets"] = 4
+    range_box["numoutlets"] = 1
+    range_box["outlettype"] = ["float"]
     range_inlets = sorted(
         (h["box"]["patching_rect"][0], h["box"]["id"]) for h in rangep["boxes"]
         if h["box"].get("maxclass") == "inlet"
     )
     assert [x[1] for x in range_inlets] == ["obj-22", "obj-8", "obj-6", "obj-51"], range_inlets
+    scaled_wires = 0
+    for ln in mp["lines"]:
+        pl = ln["patchline"]
+        if pl["source"] == ["obj-28", 1] and pl["destination"] == ["obj-29", 0]:
+            pl["source"][1] = 0
+            scaled_wires += 1
+    assert scaled_wires == 1, scaled_wires
 
     # p changeButtonStates lost its 3rd outlet (old index 2), so remap the
     # MapButton root outlets that use old indices 3 and 4.
@@ -754,6 +765,15 @@ def cleanup_legacy_mapbutton(mp):
         pl = ln["patchline"]
         if pl["destination"][0] == mapping_id and pl["destination"][1] == 4:
             pl["destination"][1] = 3
+    # Range~ layout places the clear inlet left of the Map Toggle inlet, so
+    # swap the two MapButton -> p Mapping wires to match the new inlet order.
+    swapped = 0
+    for ln in mp["lines"]:
+        pl = ln["patchline"]
+        if pl["destination"][0] == mapping_id and pl["destination"][1] in (1, 2):
+            pl["destination"][1] = 3 - pl["destination"][1]
+            swapped += 1
+    assert swapped == 2, swapped
 
     # Remove dead colour-message plumbing from the MapButton:
     # - p mapped only emitted colour strings into a button that ignores the
@@ -769,7 +789,10 @@ def cleanup_legacy_mapbutton(mp):
     remove_patcher_boxes(states, {
         "obj-7", "obj-9", "obj-15", "obj-20", "obj-22", "obj-23", "obj-5",
     })
-    remove_patcher_boxes(mapping, {"obj-46", "obj-48"})
+    remove_patcher_boxes(mapping, {
+        "obj-11", "obj-17", "obj-19", "obj-46", "obj-47", "obj-48",
+        "obj-71", "obj-108",
+    })
 
     # p changeButtonStates is now a 2-outlet patcher (hidden/ignoreclick/
     # active -> X, mapped-state trigger -> sel 1 -> p color). Reindex its
@@ -1453,18 +1476,21 @@ def main() -> int:
         range_box["patcher"], bp_alloc, ids_allocated,
     )
     old_range_outlets = range_box["numoutlets"]
+    assert range_box["numinlets"] == 4
     assert len(range_box["outlettype"]) == old_range_outlets
     range_box["numoutlets"] = old_range_outlets + 1
-    range_box["outlettype"] = list(range_box["outlettype"]) + [""]
+    range_box["outlettype"] = ["float", "bang"]
     assert range_sync["ready_outlet_index"] == old_range_outlets
     mb_ready_outlet_id = bp_alloc.take(); ids_allocated.append(mb_ready_outlet_id)
     mp["boxes"].append(outlet_box(mb_ready_outlet_id, [315.0, 344.0, 25.0, 25.0]))
     mp["lines"].append(line("obj-28", range_sync["ready_outlet_index"], mb_ready_outlet_id, 0))
     apply_mapbutton_layout(mp, MB_LAYOUT_ALIASES)
+    pm["rect"][2] = 1780.0
+    pm["rect"][3] = 724.0
     pm_inlets = sorted(
         [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in pm["boxes"] if h["box"].get("maxclass") == "inlet"]
     )
-    assert [x[1] for x in pm_inlets] == ["obj-12", "obj-20", "obj-10", pm_inlet_id], pm_inlets
+    assert [x[1] for x in pm_inlets] == ["obj-12", "obj-10", "obj-20", pm_inlet_id], pm_inlets
     mp_inlets = sorted(
         [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mp["boxes"] if h["box"].get("maxclass") == "inlet"]
     )
@@ -1475,9 +1501,6 @@ def main() -> int:
     # =====================================================================
     recolour_mapbutton(mp)
     apply_theme_dynamic_mapbutton(mp)
-    mapbutton_collapse_ids = add_mapbutton_details_filter(
-        mp, bp_alloc, ids_allocated,
-    )
     # Keep the root panel last so it sits behind the map buttons in Live.
     panel_holder = next(h for h in rp["boxes"] if h["box"]["id"] == "obj-7")
     rp["boxes"] = [h for h in rp["boxes"] if h["box"]["id"] != "obj-7"] + [panel_holder]
@@ -1603,6 +1626,8 @@ def main() -> int:
         "obj-26", "obj-29", "obj-30", "obj-34", "obj-74", "obj-75",
         "obj-76", "obj-77", "obj-73", "obj-32", "obj-62", "obj-35",
         "obj-33", "obj-36", "obj-70", "obj-71", "obj-72", "obj-37",
+        "obj-1", "obj-5", "obj-15", "obj-16", "obj-24", "obj-40",
+        "obj-41", "obj-42", "obj-18", "obj-25", "obj-28", "obj-54",
     ):
         assert all(h["box"]["id"] != dead for h in re_range["boxes"]), ("Range~ dead box", dead)
     assert [h["box"]["id"] for h in sorted(
@@ -1617,8 +1642,8 @@ def main() -> int:
         (h["box"]["patching_rect"][0], h["box"]["id"])
         for h in re_range["boxes"] if h["box"].get("maxclass") == "outlet"
     )
-    assert [x[1] for x in re_range_outlets] == ["obj-24", "obj-19", "obj-5", "obj-15", "obj-16", rs["ready_outlet"]]
-    assert len(re_range_outlets) - 1 == rs["ready_outlet_index"] == 5
+    assert [x[1] for x in re_range_outlets] == ["obj-19", rs["ready_outlet"]]
+    assert len(re_range_outlets) - 1 == rs["ready_outlet_index"] == 1
     for cord in (
         (("obj-133", 0), (rs["min_order"], 0)),
         ((rs["min_order"], 1), ("obj-60", 0)),
@@ -1638,11 +1663,13 @@ def main() -> int:
         str(h["box"].get("text", "")).startswith("delay") for h in re_range["boxes"]
     )
     assert top_box(rmp, mb_ready_outlet_id)["maxclass"] == "outlet"
-    assert (("obj-28", rs["ready_outlet_index"]), (mb_ready_outlet_id, 0)) in cord_set(rmp["lines"])
-    assert find_box_by_text(rmp, "patcher Range~")["numoutlets"] == 6
+    re_mb_cords = cord_set(rmp["lines"])
+    assert (("obj-28", 0), ("obj-29", 0)) in re_mb_cords
+    assert (("obj-28", 1), ("obj-29", 0)) not in re_mb_cords
+    assert (("obj-28", rs["ready_outlet_index"]), (mb_ready_outlet_id, 0)) in re_mb_cords
+    assert find_box_by_text(rmp, "patcher Range~")["numoutlets"] == 2
     assert not any(h["box"].get("text") == "p inactive" for h in rmp["boxes"])
     assert not any(h["box"].get("text") == "p mapped" for h in rmp["boxes"])
-    re_mb_cords = cord_set(rmp["lines"])
     assert (("obj-19", 1), ("obj-12", 0)) in re_mb_cords
     assert (("obj-9", 0), ("obj-15", 0)) in re_mb_cords
     assert (("obj-9", 1), ("obj-11", 0)) in re_mb_cords
