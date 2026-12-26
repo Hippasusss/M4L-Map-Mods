@@ -170,6 +170,19 @@ def inlet_box(bid, rect):
     }
 
 
+def outlet_box(bid, rect):
+    return {
+        "box": {
+            "id": bid,
+            "maxclass": "outlet",
+            "numinlets": 1,
+            "numoutlets": 0,
+            "patching_rect": rect,
+            "style": "",
+        }
+    }
+
+
 def line(src, src_out, dst, dst_in, disabled=0):
     return {
         "patchline": {
@@ -1158,3 +1171,96 @@ def add_mapbutton_details_filter(
         "hide1": hide1_id,
         "ignore1": ign1_id,
     }
+
+
+def add_range_deterministic_sync(rangep, alloc, allocated, *, use_value=False):
+    """Emit a range-ready pulse whenever a target min/max reply arrives.
+
+    Range~ scales the one-shot source value using target min/max data that Live
+    returns asynchronously. Route each min/max reply through t b f so the
+    scaling flonum updates first, then its bang outlet pulses a new rightmost
+    outlet. The root uses that pulse to bang the real source control so its
+    current value is re-emitted through the normal path after range data
+    arrives. When use_value is true (Map8 displays the target value), also
+    refresh the display after min/max/value replies update their stored inputs.
+    No timers are used.
+    """
+    lines = rangep["lines"]
+
+    def remove_line(src, dst):
+        matches = [
+            i for i, holder in enumerate(lines)
+            if holder["patchline"]["source"] == [src[0], src[1]]
+            and holder["patchline"]["destination"] == [dst[0], dst[1]]
+        ]
+        assert len(matches) == 1, (src, dst, len(matches))
+        lines.pop(matches[0])
+
+    def add_line(src, src_out, dst, dst_in):
+        lines.append(line(src, src_out, dst, dst_in))
+
+    remove_line(("obj-133", 0), ("obj-60", 0))
+    remove_line(("obj-133", 1), ("obj-59", 0))
+
+    outlets = [h["box"] for h in rangep["boxes"] if h["box"].get("maxclass") == "outlet"]
+    assert outlets
+    outlet_x = max(float(b["patching_rect"][0]) for b in outlets)
+    ready_outlet_index = len(outlets)
+    ready_outlet_id = alloc.take()
+    allocated.append(ready_outlet_id)
+    rangep["boxes"].append(
+        outlet_box(ready_outlet_id, [outlet_x + 48.0, 551.0, 18.0, 18.0])
+    )
+
+    cursor = {"x": 40.0, "y": 590.0}
+
+    def take(text, width, nin, nout, otype):
+        bid = alloc.take()
+        allocated.append(bid)
+        box = newobj(bid, text, [cursor["x"], cursor["y"], width, 20.0], nin, nout, otype)
+        rangep["boxes"].append(box)
+        cursor["x"] += width + 24.0
+        if cursor["x"] > 640.0:
+            cursor["y"] += 26.0
+            cursor["x"] = 40.0
+        return bid, box
+
+    min_order_id, _ = take("t b f", 40.0, 1, 2, ["bang", "float"])
+    max_order_id, _ = take("t b f", 40.0, 1, 2, ["bang", "float"])
+
+    # Min/max reply: t b f updates the scaling flonum first (float outlet),
+    # then its bang outlet pulses the root source control to re-emit its
+    # current value with the updated scaling.
+    add_line("obj-133", 0, min_order_id, 0)
+    add_line(min_order_id, 1, "obj-60", 0)
+    add_line(min_order_id, 0, ready_outlet_id, 0)
+    add_line("obj-133", 1, max_order_id, 0)
+    add_line(max_order_id, 1, "obj-59", 0)
+    add_line(max_order_id, 0, ready_outlet_id, 0)
+
+    result = {
+        "min_order": min_order_id,
+        "max_order": max_order_id,
+        "ready_outlet": ready_outlet_id,
+        "ready_outlet_index": ready_outlet_index,
+    }
+
+    if use_value:
+        # obj-72 t b f is repurposed: store the value reply before triggering
+        # its display refresh. Min/max replies also refresh the display after
+        # updating the scale input range.
+        value_order = top_box(rangep, "obj-72")
+        assert value_order.get("text") == "t b f", value_order.get("text")
+        remove_line(("obj-36", 0), ("obj-70", 1))
+        remove_line(("obj-59", 0), ("obj-72", 0))
+        remove_line(("obj-72", 0), ("obj-70", 0))
+        remove_line(("obj-72", 1), ("obj-71", 2))
+        add_line("obj-36", 0, "obj-72", 0)
+        add_line("obj-72", 1, "obj-70", 1)
+        add_line("obj-72", 0, "obj-70", 0)
+        add_line("obj-59", 0, "obj-71", 2)
+        add_line(min_order_id, 0, "obj-70", 0)
+        add_line(max_order_id, 0, "obj-70", 0)
+        result["value_order"] = "obj-72"
+
+    return result

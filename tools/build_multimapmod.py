@@ -8,6 +8,10 @@ Features:
     tracks/return_tracks (no polling), and SlotStore directly
     reasserts non-zero target ids into the zero-dropping live.remote~ filter;
     internal id 0 clears are dropped, only explicit Unmap/X clears the target
+  * deterministic Range~ target sync: once both target min/max replies update
+    the scaling flonums, Range~ emits a range-ready pulse that bangs the shared
+    root Input live.dial so its current value is re-emitted through the
+    untouched scaler path (no timers or id-tagged handshake)
   * Envelope Follower-style styling with Live dynamic theme colours, user
     layout/deletions from base/UserLayout.json, native LCD Background panel
     binding, custom mapping labels (Vol/Off/pan/SndA...), hidden one-click
@@ -52,6 +56,8 @@ from build_common import (
     verify_mapbutton_layout,
     add_details_collapse_ui,
     add_mapbutton_details_filter,
+    outlet_box,
+    add_range_deterministic_sync,
     multimap_collapse_ui_root_layout,
 )
 
@@ -1064,13 +1070,16 @@ def main() -> int:
         assert bx.get("varname", "").startswith("M4L.MapButtonMultiSingle"), (bid, bx.get("varname"))
         assert bx.get("numinlets") == 3, (bid, bx.get("numinlets"))
         bx["numinlets"] = 2
-        bx["numoutlets"] = 0
-        bx["outlettype"] = []
+        bx["numoutlets"] = 1
+        bx["outlettype"] = [""]
         bx["varname"] = f"mapmods_map_{n}"
         lm_id = root_alloc.take(); ids_allocated.append(lm_id)
         lm = newobj(lm_id, f"loadmess setindex {n}", [940.0, 520.0 + n * 26.0, 120.0, 20.0])
         rp["boxes"].append(lm)
         rp["lines"].append(line(lm_id, 0, bid, 1))
+        # Range~ range-ready pulse bangs the shared Input dial so its restored
+        # value is re-emitted through the slot curves after range data loads.
+        rp["lines"].append(line(bid, 0, "obj-4", 0))
 
     # apply presentation + new patching layout, then add group panels
     apply_user_layout(rp)
@@ -1505,6 +1514,18 @@ def main() -> int:
     assert ((active1_box["id"], 0), (hidden0_box["box"]["id"], 0)) not in cbs_cords
 
     cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id)
+    range_box = find_box_by_text(mp, "patcher Range~")
+    range_sync = add_range_deterministic_sync(
+        range_box["patcher"], bp_alloc, ids_allocated, use_value=False,
+    )
+    old_range_outlets = range_box["numoutlets"]
+    assert len(range_box["outlettype"]) == old_range_outlets
+    range_box["numoutlets"] = old_range_outlets + 1
+    range_box["outlettype"] = list(range_box["outlettype"]) + [""]
+    assert range_sync["ready_outlet_index"] == old_range_outlets
+    mb_ready_outlet_id = bp_alloc.take(); ids_allocated.append(mb_ready_outlet_id)
+    mp["boxes"].append(outlet_box(mb_ready_outlet_id, [270.0, 344.0, 25.0, 25.0]))
+    mp["lines"].append(line("obj-28", range_sync["ready_outlet_index"], mb_ready_outlet_id, 0))
     apply_mapbutton_layout(mp, MB_LAYOUT_ALIASES)
 
     assert js_box["box"]["numinlets"] == 8
@@ -2059,6 +2080,36 @@ def main() -> int:
     assert "obj-18" not in re_mb_boxes
     assert not any(z.get("text") == "p inactive" for z in re_mb_boxes.values())
     assert not any(z.get("text") == "p mapped" for z in re_mb_boxes.values())
+    re_range = find_box_by_text(rmp, "patcher Range~")["patcher"]
+    re_range_cords = cord_set(re_range["lines"])
+    rs = range_sync
+    re_range_outlets = sorted(
+        (h["box"]["patching_rect"][0], h["box"]["id"])
+        for h in re_range["boxes"] if h["box"].get("maxclass") == "outlet"
+    )
+    assert re_range_outlets[-1][1] == rs["ready_outlet"]
+    assert len(re_range_outlets) - 1 == rs["ready_outlet_index"] == 5
+    for cord in (
+        (("obj-133", 0), (rs["min_order"], 0)),
+        ((rs["min_order"], 1), ("obj-60", 0)),
+        ((rs["min_order"], 0), (rs["ready_outlet"], 0)),
+        (("obj-133", 1), (rs["max_order"], 0)),
+        ((rs["max_order"], 1), ("obj-59", 0)),
+        ((rs["max_order"], 0), (rs["ready_outlet"], 0)),
+        (("obj-69", 0), ("obj-19", 0)),
+    ):
+        assert cord in re_range_cords, cord
+    for old in (
+        (("obj-133", 0), ("obj-60", 0)),
+        (("obj-133", 1), ("obj-59", 0)),
+    ):
+        assert old not in re_range_cords, old
+    assert not any(
+        str(h["box"].get("text", "")).startswith("delay") for h in re_range["boxes"]
+    )
+    assert top_box(rmp, mb_ready_outlet_id)["maxclass"] == "outlet"
+    assert (("obj-28", rs["ready_outlet_index"]), (mb_ready_outlet_id, 0)) in cord_set(rmp["lines"])
+    assert find_box_by_text(rmp, "patcher Range~")["numoutlets"] == 6
     re_pm = find_box_by_text(rmp, "p Mapping")["patcher"]
     re_pm_boxes = {h["box"]["id"]: h["box"] for h in re_pm["boxes"]}
     for bid in (
@@ -2082,13 +2133,16 @@ def main() -> int:
         z.get("text") in ("s mapmods_refresh", "r mapmods_refresh")
         for _, z in iter_boxes(rmp)
     )
+    re_root_cords = cord_set(rrp["lines"])
     for bid, _ in MAP_INSTANCES:
         bp = re_root_boxes[bid]
-        assert bp["numinlets"] == 2 and bp["numoutlets"] == 0, bid
-        assert bp.get("outlettype") == [], bid
-        assert not any(
-            l["patchline"]["source"][0] == bid for l in rrp["lines"]
-        ), bid
+        assert bp["numinlets"] == 2 and bp["numoutlets"] == 1, bid
+        assert bp.get("outlettype") == [""], bid
+        assert ((bid, 0), ("obj-4", 0)) in re_root_cords, bid
+        assert sorted(
+            l["patchline"]["source"][1] for l in rrp["lines"]
+            if l["patchline"]["source"][0] == bid
+        ) == [0], bid
     live_this = [
         h["box"] for h in rrp["boxes"] if h["box"].get("text") == "live.thisdevice"
     ]
