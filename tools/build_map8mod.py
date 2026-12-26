@@ -631,7 +631,7 @@ def main() -> int:
             },
             "saved_object_attributes": {"parameter_enable": 1},
             "style": "",
-            "text": "pattr mapmods_maps @invisible 1 @thru 0 @autorestore 0",
+            "text": "pattr mapmods_maps @invisible 1 @thru 2 @autorestore 0",
             "varname": "mapmods_maps",
         }
     }

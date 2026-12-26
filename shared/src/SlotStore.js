@@ -165,6 +165,11 @@ function handleObservedInput(n) {
         if (restorePendingId && restorePendingId === n) {
             lastObservedId = n;
             cancelRetry();
+            // Re-assert the stored display after cancelling the validation
+            // retry. A transient early observer id 0 can clear the restored
+            // label to "Map" before this confirmation arrives; applyDisplay
+            // is idempotent when the label was already shown.
+            applyDisplay(record, false);
             return;
         }
         if (lastObservedId === n && !retryOn) return;
@@ -210,6 +215,13 @@ function setindexImpl(n) {
     } else {
         // Any other slot's early state is irrelevant to this JS instance.
         pendingStates = {};
+        // Startup can broadcast the hub registry before this JS instance is
+        // ready. Ask the hub for our record once we know our slot number; if
+        // the hub has not loaded the pattr state yet, its later loadState()
+        // broadcast will deliver it instead.
+        if (slotIndex > 0 && !registryLoaded) {
+            outlet(1, "mapquery", String(slotIndex));
+        }
     }
 }
 

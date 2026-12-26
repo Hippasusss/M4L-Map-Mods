@@ -419,5 +419,76 @@ handleObservedInput(501);
 handleObservedInput(501);
 check("target echo is deduplicated", outbox.length, 0);
 
+// ---------------------------------------- startup state handshake
+// A slot that becomes ready after an earlier hub broadcast queries the hub
+// for its record instead of staying stuck on "Map".
+record = null;
+registryLoaded = false;
+pendingStates = {};
+slotIndex = 0;
+outbox = [];
+setindexImpl(4);
+check("startup slot assigns its index", slotIndex, 4);
+check("startup slot queries hub for state", findOut(1, function (m) {
+    return m[1] === "mapquery" && m[2] === "4";
+}), true);
+outbox = [];
+stateImpl("4", encodeURIComponent(JSON.stringify(restoreRec)));
+check("hub reply after setindex restores label", findOut(4, function (m) {
+    return m[1] === "Audio | Frequency";
+}), true);
+
+// State broadcast before setindex is retained in pendingStates and restores
+// the label without an extra query.
+record = null;
+registryLoaded = false;
+pendingStates = {};
+slotIndex = 0;
+outbox = [];
+stateImpl("4", encodeURIComponent(JSON.stringify(restoreRec)));
+setindexImpl(4);
+check("pending startup state restores label", findOut(4, function (m) {
+    return m[1] === "Audio | Frequency";
+}), true);
+check("pending startup state avoids duplicate query", findOut(1, function (m) {
+    return m[1] === "mapquery";
+}), false);
+
+// An early "-" response (hub has not loaded pattr state yet) must not prevent
+// the later full loadState broadcast from restoring the label.
+record = null;
+registryLoaded = false;
+pendingStates = {};
+slotIndex = 4;
+outbox = [];
+stateImpl("4", "-");
+check("early empty hub reply leaves slot unmapped", record === null, true);
+outbox = [];
+stateImpl("4", encodeURIComponent(JSON.stringify(restoreRec)));
+check("late full state restores label", findOut(4, function (m) {
+    return m[1] === "Audio | Frequency";
+}), true);
+
+// Restore -> transient clear -> observer confirmation must re-assert the
+// restored label instead of leaving the button on "Map".
+record = null;
+registryLoaded = false;
+pendingStates = {};
+slotIndex = 4;
+outbox = [];
+onHubState(encodeURIComponent(JSON.stringify(restoreRec)));
+check("restore waits for observer confirmation", restorePendingId === 501 && retryOn === true, true);
+outbox = [];
+clearDisplay(true);
+check("transient clear resets display to Map", findOut(4, function (m) {
+    return m[1] === "Map";
+}), true);
+outbox = [];
+handleObservedInput(501);
+check("observer confirmation reasserts restored label", findOut(4, function (m) {
+    return m[1] === "Audio | Frequency";
+}), true);
+check("observer confirmation still cancels validation", restorePendingId === 0 && retryOn === false, true);
+
 print("Passed " + passed + ", failed " + failed);
 if (failed > 0) throw new Error(failed + " recovery test(s) failed");
