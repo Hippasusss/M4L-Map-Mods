@@ -8,10 +8,10 @@ Features:
     tracks/return_tracks (no polling), and SlotStore directly
     reasserts non-zero target ids into the zero-dropping live.remote~ filter;
     internal id 0 clears are dropped, only explicit Unmap/X clears the target
-  * deterministic Range~ target sync: once both target min/max replies update
-    the scaling flonums, Range~ emits a range-ready pulse that bangs the shared
-    root Input live.dial so its current value is re-emitted through the
-    untouched scaler path (no timers or id-tagged handshake)
+  * deterministic Range~ target sync: each target min/max reply updates the
+    scaling flonums and emits a range-ready pulse that bangs the shared root
+    Input live.dial so its restored value is re-emitted through the untouched
+    scaler path (no timers or handshake)
   * Envelope Follower-style styling with Live dynamic theme colours, user
     layout/deletions from base/UserLayout.json, native LCD Background panel
     binding, custom mapping labels (Vol/Off/pan/SndA...), hidden one-click
@@ -57,7 +57,7 @@ from build_common import (
     add_details_collapse_ui,
     add_mapbutton_details_filter,
     outlet_box,
-    add_range_deterministic_sync,
+    add_range_ready_pulse,
     multimap_collapse_ui_root_layout,
 )
 
@@ -1515,8 +1515,8 @@ def main() -> int:
 
     cleanup_legacy_mapbutton(mp, mb_inlet_id, pm_inlet_id)
     range_box = find_box_by_text(mp, "patcher Range~")
-    range_sync = add_range_deterministic_sync(
-        range_box["patcher"], bp_alloc, ids_allocated, use_value=False,
+    range_sync = add_range_ready_pulse(
+        range_box["patcher"], bp_alloc, ids_allocated,
     )
     old_range_outlets = range_box["numoutlets"]
     assert len(range_box["outlettype"]) == old_range_outlets

@@ -1173,7 +1173,7 @@ def add_mapbutton_details_filter(
     }
 
 
-def add_range_deterministic_sync(rangep, alloc, allocated, *, use_value=False):
+def add_range_ready_pulse(rangep, alloc, allocated):
     """Emit a range-ready pulse whenever a target min/max reply arrives.
 
     Range~ scales the one-shot source value using target min/max data that Live
@@ -1181,9 +1181,7 @@ def add_range_deterministic_sync(rangep, alloc, allocated, *, use_value=False):
     scaling flonum updates first, then its bang outlet pulses a new rightmost
     outlet. The root uses that pulse to bang the real source control so its
     current value is re-emitted through the normal path after range data
-    arrives. When use_value is true (Map8 displays the target value), also
-    refresh the display after min/max/value replies update their stored inputs.
-    No timers are used.
+    arrives. No timers are used.
     """
     lines = rangep["lines"]
 
@@ -1238,29 +1236,9 @@ def add_range_deterministic_sync(rangep, alloc, allocated, *, use_value=False):
     add_line(max_order_id, 1, "obj-59", 0)
     add_line(max_order_id, 0, ready_outlet_id, 0)
 
-    result = {
+    return {
         "min_order": min_order_id,
         "max_order": max_order_id,
         "ready_outlet": ready_outlet_id,
         "ready_outlet_index": ready_outlet_index,
     }
-
-    if use_value:
-        # obj-72 t b f is repurposed: store the value reply before triggering
-        # its display refresh. Min/max replies also refresh the display after
-        # updating the scale input range.
-        value_order = top_box(rangep, "obj-72")
-        assert value_order.get("text") == "t b f", value_order.get("text")
-        remove_line(("obj-36", 0), ("obj-70", 1))
-        remove_line(("obj-59", 0), ("obj-72", 0))
-        remove_line(("obj-72", 0), ("obj-70", 0))
-        remove_line(("obj-72", 1), ("obj-71", 2))
-        add_line("obj-36", 0, "obj-72", 0)
-        add_line("obj-72", 1, "obj-70", 1)
-        add_line("obj-72", 0, "obj-70", 0)
-        add_line("obj-59", 0, "obj-71", 2)
-        add_line(min_order_id, 0, "obj-70", 0)
-        add_line(max_order_id, 0, "obj-70", 0)
-        result["value_order"] = "obj-72"
-
-    return result

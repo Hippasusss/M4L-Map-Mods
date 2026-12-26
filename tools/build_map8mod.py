@@ -7,11 +7,11 @@ Ports the MultiMapMod architecture to Map8:
   * event-driven track-reorder recovery: root live.path/live.observer watches
     tracks/return_tracks (no polling), and SlotStore directly
     reasserts non-zero target ids into the zero-dropping live.remote~ filter
-  * deterministic Range~ target sync: once both target min/max replies update
-    the scaling flonums, Range~ emits a range-ready pulse that bangs the slot's
-    root macro live.numbox so its current value is re-emitted through the
-    untouched scaler path; display refresh follows min/max/value replies
-    (no timers or id-tagged handshake)
+  * deterministic Range~ target sync: each target min/max reply updates the
+    scaling flonums and emits a range-ready pulse that bangs the slot's root
+    macro live.numbox so its restored value is re-emitted through the untouched
+    scaler path; the stale target-value display read-back is removed so it
+    cannot overwrite the Macro value (no timers or handshake)
   * lost-target cleanup after a bounded 4 x 250 ms retry
   * Envelope Follower-style styling with Live dynamic theme colours, custom
     mapping labels, hidden one-click SVG X unmap, and the same layout cleanup
@@ -56,7 +56,7 @@ from build_common import (
     add_details_collapse_ui,
     add_mapbutton_details_filter,
     outlet_box,
-    add_range_deterministic_sync,
+    add_range_ready_pulse,
     collapse_ui_root_layout,
 )
 
@@ -645,12 +645,12 @@ def apply_theme_dynamic_mapbutton(mp):
 
 def cleanup_legacy_mapbutton(mp):
     """Remove legacy bypass/UI plumbing left unreachable after Bypass removal."""
-    # MapButton root: unused inlets (offset, bypass, Range bypass), p inactive,
-    # unused outlets (including the old p looks output obj-2), and the
-    # now-dead thispatcher.
+    # MapButton root: unused inlets (offset, bypass, Range bypass), unused
+    # outlets (old p looks output obj-2 and the now-removed Range~ display
+    # feedback obj-21), and the now-dead thispatcher.
     remove_patcher_boxes(mp, {
         "obj-3", "obj-5", "obj-8", "obj-23", "obj-31", "obj-6", "obj-10",
-        "obj-2",
+        "obj-2", "obj-21",
     })
 
     mapping = find_box_by_text(mp, "p Mapping")["patcher"]
@@ -699,21 +699,30 @@ def cleanup_legacy_mapbutton(mp):
         "Compare incoming text to Map: toggle Unmap visibility and Map button highlight"
     )
 
-    # Range~: remove the old Bypass / target-ID gate chain. The min/max
-    # read path (obj-129 -> obj-130/133) and target value read path
-    # (obj-62 -> obj-35/33 -> obj-36 -> obj-70/71) remain intact.
+    # Range~: remove the old Bypass / target-ID gate chain and the obsolete
+    # target-value display read path (Map8 no longer feeds target read-back to
+    # the Macro controls; that stale base value used to overwrite the restored
+    # Macro value). Only the min/max read path and scaler remain.
     rangep = find_box_by_text(mp, "patcher Range~")["patcher"]
     remove_patcher_boxes(rangep, {
         "obj-26", "obj-29", "obj-30", "obj-34", "obj-74", "obj-75",
         "obj-76", "obj-77", "obj-73", "obj-32",
+        "obj-62", "obj-35", "obj-33", "obj-36", "obj-70", "obj-71",
+        "obj-72", "obj-37",
     })
     range_ids = {h["box"]["id"] for h in rangep["boxes"]}
     for keep in (
         "obj-22", "obj-8", "obj-6", "obj-51", "obj-31", "obj-129",
-        "obj-130", "obj-133", "obj-62", "obj-35", "obj-33", "obj-36",
-        "obj-70", "obj-71", "obj-37",
+        "obj-130", "obj-133",
     ):
         assert keep in range_ids, keep
+    range_box = next(
+        h["box"] for h in mp["boxes"] if h["box"].get("text") == "patcher Range~"
+    )
+    assert range_box["numoutlets"] == 6
+    assert len(range_box["outlettype"]) == 6
+    range_box["numoutlets"] = 5
+    range_box["outlettype"] = range_box["outlettype"][:5]
     range_inlets = sorted(
         (h["box"]["patching_rect"][0], h["box"]["id"]) for h in rangep["boxes"]
         if h["box"].get("maxclass") == "inlet"
@@ -811,7 +820,7 @@ def cleanup_legacy_mapbutton(mp):
         [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mp["boxes"]
          if h["box"].get("maxclass") == "outlet"]
     )
-    assert [x[1] for x in mp_outlets] == ["obj-21"], mp_outlets
+    assert mp_outlets == [], mp_outlets
     pm_inlets = sorted(
         [(h["box"]["patching_rect"][0], h["box"]["id"]) for h in mapping["boxes"]
          if h["box"].get("maxclass") == "inlet"]
@@ -1049,8 +1058,8 @@ def main() -> int:
         assert bx.get("numinlets") == 4, (bid, bx.get("numinlets"))
         assert bx.get("numoutlets") == 5, (bid, bx.get("numoutlets"))
         bx["numinlets"] = 2
-        bx["numoutlets"] = 2
-        bx["outlettype"] = ["", ""]
+        bx["numoutlets"] = 1
+        bx["outlettype"] = [""]
         bx["varname"] = f"mapmods_map_{n}"
         lm_id = root_alloc.take(); ids_allocated.append(lm_id)
         lm = newobj(lm_id, f"loadmess setindex {n}", [940.0, 520.0 + n * 26.0, 120.0, 20.0])
@@ -1058,7 +1067,7 @@ def main() -> int:
         rp["lines"].append(line(lm_id, 0, bid, 1))
         # Range~ range-ready pulse bangs the slot's root macro control so its
         # restored value is re-emitted through p curve after range data loads.
-        rp["lines"].append(line(bid, 1, MACRO_BY_SLOT[n], 0))
+        rp["lines"].append(line(bid, 0, MACRO_BY_SLOT[n], 0))
 
     # root expected wiring
     root_cords = cord_set(rp["lines"])
@@ -1440,8 +1449,8 @@ def main() -> int:
 
     cleanup_legacy_mapbutton(mp)
     range_box = find_box_by_text(mp, "patcher Range~")
-    range_sync = add_range_deterministic_sync(
-        range_box["patcher"], bp_alloc, ids_allocated, use_value=True,
+    range_sync = add_range_ready_pulse(
+        range_box["patcher"], bp_alloc, ids_allocated,
     )
     old_range_outlets = range_box["numoutlets"]
     assert len(range_box["outlettype"]) == old_range_outlets
@@ -1590,7 +1599,11 @@ def main() -> int:
     )
     assert [x[1] for x in re_cbs_outlets] == ["obj-37", "obj-19"], re_cbs_outlets
     re_range = find_box_by_text(rmp, "patcher Range~")["patcher"]
-    for dead in ("obj-26", "obj-29", "obj-30", "obj-34", "obj-74", "obj-75", "obj-76", "obj-77", "obj-73", "obj-32"):
+    for dead in (
+        "obj-26", "obj-29", "obj-30", "obj-34", "obj-74", "obj-75",
+        "obj-76", "obj-77", "obj-73", "obj-32", "obj-62", "obj-35",
+        "obj-33", "obj-36", "obj-70", "obj-71", "obj-72", "obj-37",
+    ):
         assert all(h["box"]["id"] != dead for h in re_range["boxes"]), ("Range~ dead box", dead)
     assert [h["box"]["id"] for h in sorted(
         (h for h in re_range["boxes"] if h["box"].get("maxclass") == "inlet"),
@@ -1598,14 +1611,14 @@ def main() -> int:
     )] == ["obj-22", "obj-8", "obj-6", "obj-51"]
     re_range_cords = cord_set(re_range["lines"])
     rs = range_sync
-    # The direct signal path stays intact; min/max replies update the scaling
-    # flonums first, then count both replies and emit one range-ready pulse.
+    # The direct signal path stays intact; each min/max reply updates the
+    # scaling flonum first and then emits a range-ready pulse.
     re_range_outlets = sorted(
         (h["box"]["patching_rect"][0], h["box"]["id"])
         for h in re_range["boxes"] if h["box"].get("maxclass") == "outlet"
     )
-    assert re_range_outlets[-1][1] == rs["ready_outlet"]
-    assert len(re_range_outlets) - 1 == rs["ready_outlet_index"] == 6
+    assert [x[1] for x in re_range_outlets] == ["obj-24", "obj-19", "obj-5", "obj-15", "obj-16", rs["ready_outlet"]]
+    assert len(re_range_outlets) - 1 == rs["ready_outlet_index"] == 5
     for cord in (
         (("obj-133", 0), (rs["min_order"], 0)),
         ((rs["min_order"], 1), ("obj-60", 0)),
@@ -1614,20 +1627,11 @@ def main() -> int:
         ((rs["max_order"], 1), ("obj-59", 0)),
         ((rs["max_order"], 0), (rs["ready_outlet"], 0)),
         (("obj-69", 0), ("obj-19", 0)),
-        (("obj-36", 0), ("obj-72", 0)),
-        (("obj-72", 1), ("obj-70", 1)),
-        (("obj-72", 0), ("obj-70", 0)),
-        (("obj-59", 0), ("obj-71", 2)),
-        ((rs["min_order"], 0), ("obj-70", 0)),
-        ((rs["max_order"], 0), ("obj-70", 0)),
     ):
         assert cord in re_range_cords, cord
     for old in (
         (("obj-133", 0), ("obj-60", 0)),
         (("obj-133", 1), ("obj-59", 0)),
-        (("obj-36", 0), ("obj-70", 1)),
-        (("obj-59", 0), ("obj-72", 0)),
-        (("obj-72", 1), ("obj-71", 2)),
     ):
         assert old not in re_range_cords, old
     assert not any(
@@ -1635,7 +1639,7 @@ def main() -> int:
     )
     assert top_box(rmp, mb_ready_outlet_id)["maxclass"] == "outlet"
     assert (("obj-28", rs["ready_outlet_index"]), (mb_ready_outlet_id, 0)) in cord_set(rmp["lines"])
-    assert find_box_by_text(rmp, "patcher Range~")["numoutlets"] == 7
+    assert find_box_by_text(rmp, "patcher Range~")["numoutlets"] == 6
     assert not any(h["box"].get("text") == "p inactive" for h in rmp["boxes"])
     assert not any(h["box"].get("text") == "p mapped" for h in rmp["boxes"])
     re_mb_cords = cord_set(rmp["lines"])
@@ -1658,12 +1662,16 @@ def main() -> int:
     re_root_cords = cord_set(rrp["lines"])
     for bid, slot in MAP_INSTANCES:
         bx = rrp_boxes[bid]
-        assert bx["numinlets"] == 2 and bx["numoutlets"] == 2, bid
-        assert bx.get("outlettype") == ["", ""], bid
-        assert sorted(l["patchline"]["source"][1] for l in rrp["lines"] if l["patchline"]["source"][0] == bid) == [1]
+        assert bx["numinlets"] == 2 and bx["numoutlets"] == 1, bid
+        assert bx.get("outlettype") == [""], bid
+        assert sorted(l["patchline"]["source"][1] for l in rrp["lines"] if l["patchline"]["source"][0] == bid) == [0]
         assert sorted(l["patchline"]["destination"][1] for l in rrp["lines"] if l["patchline"]["destination"][0] == bid) == [0, 1]
-        assert ((bid, 1), (MACRO_BY_SLOT[slot], 0)) in re_root_cords, (bid, slot)
-        assert ((bid, 0), (MACRO_BY_SLOT[slot], 0)) not in re_root_cords, (bid, slot)
+        assert ((bid, 0), (MACRO_BY_SLOT[slot], 0)) in re_root_cords, (bid, slot)
+        assert sum(
+            1 for l in rrp["lines"]
+            if l["patchline"]["source"] == [bid, 0]
+            and l["patchline"]["destination"] == [MACRO_BY_SLOT[slot], 0]
+        ) == 1, (bid, slot)
 
     pr_box = {h["box"]["id"]: h["box"] for h in rrp["boxes"]}[pr_id]
     assert pr_box["saved_object_attributes"]["parameter_enable"] == 1
