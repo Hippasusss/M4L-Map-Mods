@@ -1,6 +1,6 @@
 autowatch = 1;
 inlets = 8;
-outlets = 7;
+outlets = 8;
 
 // Per-slot mapping resolver for M4L Map Mods.
 // Inputs (one per separate JS inlet):
@@ -12,10 +12,12 @@ outlets = 7;
 //   tracks bang           root track-list observer broadcast (inlet 6)
 //   Map button state      0/1 arm state from the Map live.text (inlet 7)
 // Outputs:
-//   outlet 0: "id <n>"    target id for live.observer's right inlet
+//   outlet 0: "id <n>"    target id for live.observer and Range~
 //   outlet 1: hub commands (set / clear / arm)
-//   outlet 5: "id <n>"    direct non-zero target reassert for live.remote~
+//   outlet 4: <label>     Map button display text
+//   outlet 5: "id <n>"    target id for live.remote~ (0 clears the target)
 //   outlet 6: 0           disarm this slot's Map button when another slot arms
+//   outlet 7: colour      mapped/unmapped Map button colour messages
 
 var slotIndex = 0;
 var record = null;
@@ -176,12 +178,14 @@ function id(n) {
 }
 function msg_int(n) {
     if (inlet === 7) { safeCall("arm", armStateImpl, [n]); return; }
+    if (inlet === 3) { safeCall("unmap", bangImpl, []); return; }
     if (inlet === 2) scheduleMap(n);
     else if (inlet === 1) handleObservedInput(n);
     else scheduleObs(n);
 }
 function msg_float(n) {
     if (inlet === 7) { safeCall("arm", armStateImpl, [n]); return; }
+    if (inlet === 3) { safeCall("unmap", bangImpl, []); return; }
     if (inlet === 2) scheduleMap(n);
     else if (inlet === 1) handleObservedInput(n);
     else scheduleObs(n);
@@ -266,6 +270,7 @@ function anythingImpl(a) {
         case 0: dispatchTextArgs(a); break;
         case 1: handleObservedInput(parseIdArgs(a)); break;
         case 2: var n = parseIdArgs(a); if (n > 0) scheduleMap(n); break;
+        case 3: onUserUnmap(); break;
         case 4: dispatchStateArgs(a); break;
         case 5: dispatchIndexArgs(a); break;
         case 6: scheduleTracks(); break;
@@ -306,14 +311,11 @@ function handleRawText(a) {
 
     var label = computeDisplayLabel(rec, raw);
     if (label) {
-        var changed = (String(label) !== displayLabel);
+        var changed = (String(label) !== displayLabel) || !displayOverrideShown;
         displayLabel = String(label);
         displayOverrideShown = true;
         lastDisplayShown = displayLabel;
-        if (changed) {
-            outlet(3, "custom", displayLabel); // future raw names use this label
-            sendDisplayLabel();                // override the raw name just shown
-        }
+        if (changed) sendDisplayLabel();
     } else {
         resetDisplayOverride();
     }
@@ -339,15 +341,26 @@ function hubClear() {
     if (slotIndex > 0) outlet(1, "mapclear", String(slotIndex));
 }
 
-// Send a resolved non-zero parameter id straight to the p Mapping reassert
-// filter feeding live.remote~'s right inlet. This does not depend on the slot
-// live.observer re-emitting its id property when its target id is unchanged
-// (the normal case after a track reorder), and never carries id 0: explicit
-// unmapping still clears live.remote~ through obj-14 only.
+// Emit the resolved target id to both live.observer and Range~. All target
+// changes (restore, new map, observer resolve/migration, reorder and clear)
+// go through this one outlet instead of the legacy patcher id chain.
+function setTargetId(n) {
+    n = Number(n);
+    if (!(n > 0)) n = 0;
+    lastEmittedId = n;
+    outlet(0, "id", n);
+}
+
+// Target id for live.remote~'s right inlet. Non-zero ids bind/reassert the
+// target after a reorder or map; 0 explicitly releases the remote target.
 function reassertRemote(n) {
     n = Number(n);
     if (!(n > 0)) return;
     outlet(5, "id", n);
+}
+
+function clearRemoteTarget() {
+    outlet(5, "id", 0);
 }
 
 // ------------------------------------------------------------ display label
@@ -481,10 +494,26 @@ function computeDisplayLabel(rec, rawOverride) {
     return false;
 }
 
+function emitMapColours(mapped) {
+    if (mapped) {
+        outlet(7, "activetextcolor", "LCD Background");
+        outlet(7, "activebgcolor", "LCD Text / Icon");
+    } else {
+        outlet(7, "activetextcolor", "LCD Text / Icon");
+        outlet(7, "activebgcolor", 0, 0, 0, 0);
+    }
+}
+
+function emitDisplay(text, mapped) {
+    // Apply the mapped/unmapped colours first, then the display text (same
+    // order as the legacy state-text -> colour -> setText chain).
+    emitMapColours(mapped);
+    outlet(4, text);
+}
+
 function sendDisplayLabel() {
     if (!displayOverrideShown || !displayLabel) return;
-    outlet(2, "text", displayLabel); // "text <label>" -> zl compare (mapped state)
-    outlet(4, displayLabel);         // bare "<label>" -> p setText (live.text display)
+    emitDisplay(displayLabel, true);
 }
 
 // Match stringFormat.js's truncation for the generic raw-name display so the
@@ -497,9 +526,6 @@ function formatRawDisplay(raw) {
 }
 
 function resetDisplayOverride() {
-    if (displayOverrideShown || displayLabel.length) {
-        outlet(3, "custom", "");
-    }
     displayOverrideShown = false;
     displayLabel = "";
 }
@@ -516,10 +542,7 @@ function sendRawDisplay(rec, force) {
     }
     if (!force && text === lastDisplayShown) return;
     lastDisplayShown = text;
-    // Drive both the mapped-state colour branch (outlet 2 -> obj-15) and the
-    // display/X-visibility chain (outlet 4 -> p Mapping outlet 2) directly.
-    outlet(2, "text", text);
-    outlet(4, text);
+    emitDisplay(text, text !== "Map");
 }
 
 function applyDisplay(rec, force) {
@@ -530,9 +553,6 @@ function applyDisplay(rec, force) {
             displayLabel = s;
             displayOverrideShown = true;
             lastDisplayShown = s;
-            // Tell the per-slot stringFormat.js which label to output whenever
-            // the raw getParamInfo text arrives, and update the text once.
-            outlet(3, "custom", displayLabel);
             sendDisplayLabel();
         }
     } else {
@@ -544,12 +564,7 @@ function applyDisplay(rec, force) {
 function clearDisplay(showMap) {
     resetDisplayOverride();
     lastDisplayShown = "";
-    if (showMap) {
-        // Reset both the display/state text path and the p Mapping colour
-        // state path back to the unmapped "Map" state.
-        outlet(2, "text", "Map");
-        outlet(4, "Map");
-    }
+    if (showMap) emitDisplay("Map", false);
 }
 
 function onHubState(enc) {
@@ -600,7 +615,7 @@ function restoreStoredMapping(rec) {
     applyDisplay(record, true);
     startRetry(1, 400 + Math.min(Math.max(slotIndex, 1), 8) * 20);
     restorePendingId = id;
-    outlet(0, "id", id);
+    setTargetId(id);
     reassertRemote(id);
 }
 
@@ -615,6 +630,7 @@ function migrateLegacy(n) {
     lastObservedId = n;
     hubSet(record);
     reassertRemote(n);
+    setTargetId(n);
     outlet(6, 0);
     if (migrated) {
         cancelRetry();
@@ -646,8 +662,8 @@ function onNewMap(n) {
     // so the button uses the mapped active background.
     outlet(6, 0);
     if (rec) applyDisplay(record, true); else clearDisplay(true);
-    lastEmittedId = n; // the legacy observer path already received this id
     lastObservedId = n; // skip the duplicate observer confirmation echo
+    setTargetId(n);
     if (!rec) startRetry();
 }
 
@@ -684,6 +700,7 @@ function onObserved(n) {
             cancelRetry();
             if (lastObservedId !== n) {
                 lastObservedId = n;
+                if (lastEmittedId !== n) setTargetId(n);
                 reassertRemote(n);
             }
         } else {
@@ -695,12 +712,13 @@ function onObserved(n) {
             if (!attemptResolve()) {
                 var adopted = metaFromId(n);
                 record = adopted ? adopted : minimalRecord(n);
+                cancelRetry();
                 lastTargetId = n;
                 lastEmittedId = n;
                 lastObservedId = n;
                 hubSet(record);
                 reassertRemote(n);
-                cancelRetry();
+                setTargetId(n);
                 armed = false;
                 outlet(6, 0);
                 if (adopted) {
@@ -747,6 +765,8 @@ function onUserUnmap() {
     legacySeenId = 0;
     suppressLateObserver = true;
     armed = false;
+    setTargetId(0);
+    clearRemoteTarget();
     outlet(6, 0);
     clearDisplay(true);
     hubClear();
@@ -764,7 +784,8 @@ function clearLostMapping() {
     legacySeenId = 0;
     suppressLateObserver = true;
     clearDisplay(true);
-    outlet(0, "id", 0);
+    setTargetId(0);
+    clearRemoteTarget();
     if (hadRecord) hubClear();
 }
 
@@ -1199,9 +1220,8 @@ function attemptResolve(force) {
     var idChanged = lastEmittedId !== Number(res.id);
     applyDisplay(record, idChanged);
     if (idChanged) {
-        lastEmittedId = Number(res.id);
         lastObservedId = Number(res.id);
-        outlet(0, "id", Number(res.id));
+        setTargetId(Number(res.id));
         reassertRemote(res.id);
     } else if (force || pathChanged) {
         reassertRemote(res.id);

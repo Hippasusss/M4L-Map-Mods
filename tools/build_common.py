@@ -400,6 +400,63 @@ def verify_mapbutton_layout(mp, aliases=None):
 
 
 
+def rebuild_mapbutton_mapping(mapping, js_id, r_reply_id, s_hub_id, r_tracks_id, pm_inlet_id):
+    """Reduce p Mapping to the minimal SlotStore-owned target/display graph.
+
+    SlotStore (js) owns target-id routing to live.observer/Range~, remote~ target
+    binding, display text, Map-button colours, and unmap/id-0 clearing. The
+    patcher keeps only the scaled-value/startup path, the selected-parameter
+    capture, the observer, the hub/track receivers and the p Mapping ports.
+    """
+    keep = {
+        "obj-1", "obj-2", "obj-4", "obj-9", "obj-10", "obj-12", "obj-18",
+        "obj-20", "obj-39", "obj-57", "obj-58", "obj-61", "obj-62", "obj-63",
+        "obj-65", "obj-121",
+        js_id, r_reply_id, s_hub_id, r_tracks_id, pm_inlet_id,
+    }
+    present = {h["box"]["id"] for h in mapping.get("boxes", [])}
+    assert keep <= present, sorted(keep - present)
+    mapping["boxes"] = [h for h in mapping["boxes"] if h["box"]["id"] in keep]
+    assert {h["box"]["id"] for h in mapping["boxes"]} == keep
+
+    mapping["lines"] = [
+        # Scaled value + device-load initial-value path into live.remote~.
+        line("obj-2", 0, "obj-61", 0),
+        line("obj-2", 0, "obj-62", 0),
+        line("obj-61", 0, "obj-58", 0),
+        line("obj-61", 1, "obj-63", 0),
+        line("obj-62", 0, "obj-65", 0),
+        line("obj-12", 0, "obj-58", 1),
+        line("obj-12", 0, "obj-63", 1),
+        line("obj-12", 0, "obj-65", 1),
+        line("obj-63", 0, "obj-58", 1),
+        line("obj-58", 0, "obj-121", 0),
+        line("obj-65", 0, "obj-121", 0),
+        # Target id: JS owns both live.observer and Range~ (port 0).
+        line(js_id, 0, "obj-18", 1),
+        line(js_id, 0, "obj-1", 0),
+        line("obj-18", 0, js_id, 1),
+        # Selected-parameter capture and Map toggle.
+        line("obj-57", 0, js_id, 2),
+        line("obj-20", 0, "obj-57", 0),
+        line("obj-20", 0, js_id, 7),
+        # Clear/unmap inlet goes straight to SlotStore.
+        line("obj-10", 0, js_id, 3),
+        # Slot index.
+        line(pm_inlet_id, 0, js_id, 5),
+        # Hub replies, hub commands and track-list broadcast.
+        line(r_reply_id, 0, js_id, 4),
+        line(r_tracks_id, 0, js_id, 6),
+        line(js_id, 1, s_hub_id, 0),
+        # Remote target id (including id 0 clear) to live.remote~.
+        line(js_id, 5, "obj-121", 1),
+        # Root outputs: colour (port 1), display (port 2), disarm (port 3).
+        line(js_id, 7, "obj-39", 0),
+        line(js_id, 4, "obj-9", 0),
+        line(js_id, 6, "obj-4", 0),
+    ]
+
+
 def remove_patcher_boxes(patcher, ids):
     """Remove boxes by id and every patch cord touching them."""
     ids = set(ids)

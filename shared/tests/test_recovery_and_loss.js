@@ -109,11 +109,13 @@ onNewMap(400);
 check("new map stores record", record && record.id === 400, true);
 check("new map hub save", findOut(1, function (m) { return m[1] === "mapset" && m[2] === "1"; }), true);
 check("new map reasserts remote id", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
-check("new map emits custom label", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
+check("new map emits target id", findOut(0, function (m) { return m[1] === "id" && m[2] === 400; }), true);
+check("new map emits label", findOut(4, function (m) { return m[1] === "Audio | Vol"; }), true);
+check("new map emits mapped colours", findOut(7, function (m) { return m[1] === "activetextcolor" && m[2] === "LCD Background"; }) && findOut(7, function (m) { return m[1] === "activebgcolor" && m[2] === "LCD Text / Icon"; }), true);
 check("new map turns Map toggle off", findOut(6, function (m) { return Number(m[1]) === 0; }), true);
 outbox = [];
 onNewMap(400);
-check("remap same custom label re-emits mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
+check("remap same custom label re-emits display", findOut(4, function (m) { return m[1] === "Audio | Vol"; }), true);
 check("remap turns Map toggle off before mapped display", outbox.some(function (m) { return m[0] === 6 && Number(m[1]) === 0; }), true);
 
 // A confirming observer echo for the already-known target must not trigger
@@ -127,13 +129,13 @@ check("observer echo is deduplicated", outbox.length, 0);
 outbox = [];
 onObserved(0);
 check("stale id 0 keeps valid mapping", record && record.id === 400, true);
-check("stale id 0 refreshes mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
+check("stale id 0 refreshes mapped display", findOut(4, function (m) { return m[1] === "Audio | Vol"; }), true);
 check("stale id 0 reasserts remote", findOut(5, function (m) { return m[1] === "id" && m[2] === 400; }), true);
 outbox = [];
 handleRawText(["Map"]);
 check("stale raw Map keeps valid mapping", record && record.id === 400, true);
-check("stale raw Map refreshes mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Audio | Vol"; }), true);
-check("stale raw Map does not send unmapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Map"; }), false);
+check("stale raw Map refreshes mapped display", findOut(4, function (m) { return m[1] === "Audio | Vol"; }), true);
+check("stale raw Map does not send unmapped state", findOut(4, function (m) { return m[1] === "Map"; }), false);
 
 // ------------------------------------------------ track reorder recovery
 // Simulate Live moving "Audio" from track index 0 to track index 1 and
@@ -172,7 +174,7 @@ trackTaskTick();
 check("loss starts retry", retryOn === true, true);
 check("loss retry count is 4", retryMaxAttempts, 4);
 check("loss retry interval is 250", retryTask.interval, 250);
-check("loss hides/clears label while retrying", findOut(3, function (m) { return m[1] === "custom" && m[2] === ""; }), true);
+check("loss hides/clears label while retrying", displayLabel === "" && displayOverrideShown === false, true);
 check("loss does not clear hub before retries exhaust", findOut(1, function (m) { return m[1] === "mapclear"; }), false);
 
 outbox = [];
@@ -184,8 +186,9 @@ retryTick();
 check("record cleared after 4 failed retries", record, null);
 check("lost mapping clears hub", findOut(1, function (m) { return m[1] === "mapclear" && m[2] === "1"; }), true);
 check("lost mapping emits observer id 0", findOut(0, function (m) { return m[1] === "id" && m[2] === 0; }), true);
-check("lost mapping resets state text Map", findOut(2, function (m) { return m[1] === "text" && m[2] === "Map"; }), true);
-check("lost mapping resets bare text Map", findOut(4, function (m) { return m[1] === "Map"; }), true);
+check("lost mapping resets display text Map", findOut(4, function (m) { return m[1] === "Map"; }), true);
+check("lost mapping resets unmapped colours", findOut(7, function (m) { return m[1] === "activetextcolor" && m[2] === "LCD Text / Icon"; }), true);
+check("lost mapping clears remote target", findOut(5, function (m) { return m[1] === "id" && m[2] === 0; }), true);
 check("lost mapping leaves display label cleared", displayLabel === "" && displayOverrideShown === false, true);
 
 // --------------------------------------------------------- explicit unmap
@@ -199,10 +202,12 @@ outbox = [];
 onUserUnmap();
 check("unmap clears record", record, null);
 check("unmap clears hub", findOut(1, function (m) { return m[1] === "mapclear" && m[2] === "2"; }), true);
-check("unmap clears formatter label", findOut(3, function (m) { return m[1] === "custom" && m[2] === ""; }), true);
+check("unmap clears display override", displayLabel === "" && displayOverrideShown === false, true);
+check("unmap emits target id 0", findOut(0, function (m) { return m[1] === "id" && m[2] === 0; }), true);
+check("unmap clears remote target", findOut(5, function (m) { return m[1] === "id" && m[2] === 0; }), true);
 check("unmap turns Map toggle off", findOut(6, function (m) { return Number(m[1]) === 0; }), true);
-check("unmap resets state text Map", findOut(2, function (m) { return m[1] === "text" && m[2] === "Map"; }), true);
-check("unmap resets bare text Map", findOut(4, function (m) { return m[1] === "Map"; }), true);
+check("unmap resets display text Map", findOut(4, function (m) { return m[1] === "Map"; }), true);
+check("unmap resets unmapped colours", findOut(7, function (m) { return m[1] === "activebgcolor" && m[2] === 0; }), true);
 
 // ------------------------------------- new mapping display fixes
 // Device parameters use a custom "Track | Parameter" label and the direct
@@ -213,18 +218,17 @@ outbox = [];
 onNewMap(501);
 check("generic new map stores record", record && record.id === 501 && record.name === "Frequency", true);
 check("generic new map hub save", findOut(1, function (m) { return m[1] === "mapset" && m[2] === "3"; }), true);
-check("generic new map custom label", findOut(3, function (m) { return m[1] === "custom" && m[2] === "Other | Frequency"; }), true);
-check("generic new map mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Frequency"; }), true);
-check("generic new map display text", findOut(4, function (m) { return m[1] === "Other | Frequency"; }), true);
+check("generic new map display label", findOut(4, function (m) { return m[1] === "Other | Frequency"; }), true);
+check("generic new map mapped colours", findOut(7, function (m) { return m[1] === "activetextcolor" && m[2] === "LCD Background"; }), true);
 
 slotIndex = 4;
 outbox = [];
 onNewMap(502);
-check("long device param keeps full track label", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Long Parameter Name"; }), true);
+check("long device param keeps full track label", findOut(4, function (m) { return m[1] === "Other | Long Parameter Name"; }), true);
 outbox = [];
 onNewMap(502);
-check("remap same device param re-emits mapped state", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Long Parameter Name"; }), true);
 check("remap same device param re-emits display", findOut(4, function (m) { return m[1] === "Other | Long Parameter Name"; }), true);
+check("remap same device param re-emits mapped colours", findOut(7, function (m) { return m[1] === "activebgcolor" && m[2] === "LCD Text / Icon"; }), true);
 
 // If metadata lookup fails on a fresh map, the observer confirmation echo
 // must not cancel the retry; once the object is available the retry resolves
@@ -240,7 +244,6 @@ register("live_set tracks 0 devices 0 parameters 3", 503, "Resonance");
 outbox = [];
 retryTick();
 check("retry resolves metadata", record && record.id === 503 && record.name === "Resonance", true);
-check("retry drives mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Resonance"; }), true);
 check("retry drives display text", findOut(4, function (m) { return m[1] === "Other | Resonance"; }), true);
 check("retry clears retry flag", retryOn, false);
 
@@ -252,7 +255,7 @@ migrateLegacy(501);
 check("legacy migration stores record", record && record.id === 501 && record.name === "Frequency", true);
 check("legacy migration hub save", findOut(1, function (m) { return m[1] === "mapset" && m[2] === "6"; }), true);
 check("legacy migration reasserts remote", findOut(5, function (m) { return m[1] === "id" && m[2] === 501; }), true);
-check("legacy migration drives mapped state text", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Frequency"; }), true);
+check("legacy migration drives display and target", findOut(4, function (m) { return m[1] === "Other | Frequency"; }) && findOut(0, function (m) { return m[1] === "id" && m[2] === 501; }), true);
 
 // ------------------------------------------------ arm mutual exclusion
 slotIndex = 7;
@@ -299,7 +302,7 @@ onNewMap(501);
 check("first remap after unmap succeeds", record && record.id === 501, true);
 check("successful remap consumes arm flag", armed === false, true);
 check("successful remap turns Map toggle off", findOut(6, function (m) { return Number(m[1]) === 0; }), true);
-check("successful remap shows mapped label", findOut(2, function (m) { return m[1] === "text" && m[2] === "Other | Frequency"; }), true);
+check("successful remap shows mapped label", findOut(4, function (m) { return m[1] === "Other | Frequency"; }), true);
 
 // ---------------------------------------- startup restore / deferred validation
 slotIndex = 8;
@@ -313,8 +316,8 @@ outbox = [];
 liveApiCalls = 0;
 onHubState(encodeURIComponent(JSON.stringify(restoreRec)));
 check("restore applies stored record optimistically", record && record.id === 501, true);
-check("restore applies mapped display without LiveAPI", findOut(2, function (m) {
-    return m[1] === "text" && m[2] === "Audio | Frequency";
+check("restore applies mapped display without LiveAPI", findOut(4, function (m) {
+    return m[1] === "Audio | Frequency";
 }) && liveApiCalls === 0, true);
 check("restore binds observer target", findOut(0, function (m) {
     return m[1] === "id" && m[2] === 501;
@@ -392,6 +395,29 @@ handleObservedInput(0);
 check("empty observer id 0 skipped", pendingObsId, -1);
 queueTextArgs(["Map"]);
 check("empty raw Map skipped", pendingRaw, null);
+
+// Direct p Mapping clear inlet sends the 0 message straight to JS inlet 3.
+slotIndex = 3;
+armed = false;
+record = null;
+onNewMap(501);
+outbox = [];
+inlet = 3;
+msg_int(0);
+inlet = 0;
+check("clear inlet message unmaps", record === null, true);
+check("clear inlet clears target id", findOut(0, function (m) { return m[1] === "id" && m[2] === 0; }), true);
+check("clear inlet clears remote target", findOut(5, function (m) { return m[1] === "id" && m[2] === 0; }), true);
+check("clear inlet resets Map toggle", findOut(6, function (m) { return Number(m[1]) === 0; }), true);
+
+// A confirming observer echo for a newly emitted target must not loop target
+// or remote outputs back into the observer/remote chain.
+inlet = 0;
+onNewMap(501);
+outbox = [];
+handleObservedInput(501);
+handleObservedInput(501);
+check("target echo is deduplicated", outbox.length, 0);
 
 print("Passed " + passed + ", failed " + failed);
 if (failed > 0) throw new Error(failed + " recovery test(s) failed");

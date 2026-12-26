@@ -259,14 +259,14 @@ check("unrelated raw", computeDisplayLabel({
 }), false);
 check("null record", computeDisplayLabel(null), "");
 
-// --- Custom display flow emits label off outlets 2/3/4 ----------------
+// --- Custom display flow emits label off outlet 4, colours off outlet 7 --
 outbox = [];
 applyDisplay(volRec);
-check("applyDisplay custom outlet", outbox.length === 3 &&
-    outbox[0][0] === 3 && outbox[0][1] === "custom" && outbox[0][2] === "4-Audio | Vol", true);
-check("applyDisplay text outlet", outbox.length === 3 &&
-    outbox[1][0] === 2 && outbox[1][1] === "text" && outbox[1][2] === "4-Audio | Vol", true);
-check("applyDisplay bare outlet", outbox.length === 3 &&
+check("applyDisplay mapped text colour", outbox.length === 3 &&
+    outbox[0][0] === 7 && outbox[0][1] === "activetextcolor" && outbox[0][2] === "LCD Background", true);
+check("applyDisplay mapped bg colour", outbox.length === 3 &&
+    outbox[1][0] === 7 && outbox[1][1] === "activebgcolor" && outbox[1][2] === "LCD Text / Icon", true);
+check("applyDisplay display outlet", outbox.length === 3 &&
     outbox[2][0] === 4 && outbox[2][1] === "4-Audio | Vol", true);
 
 outbox = [];
@@ -274,10 +274,19 @@ applyDisplay(volRec);
 check("applyDisplay dedupes unchanged label", outbox.length, 0);
 outbox = [];
 applyDisplay(volRec, true);
-check("applyDisplay force refreshes mapped state", outbox.length === 3 &&
-    outbox[0][0] === 3 && outbox[0][1] === "custom" && outbox[0][2] === "4-Audio | Vol" &&
-    outbox[1][0] === 2 && outbox[1][1] === "text" && outbox[1][2] === "4-Audio | Vol" &&
+check("applyDisplay force refreshes display and mapped colours", outbox.length === 3 &&
+    outbox[0][0] === 7 && outbox[0][1] === "activetextcolor" && outbox[0][2] === "LCD Background" &&
+    outbox[1][0] === 7 && outbox[1][1] === "activebgcolor" && outbox[1][2] === "LCD Text / Icon" &&
     outbox[2][0] === 4 && outbox[2][1] === "4-Audio | Vol", true);
+
+outbox = [];
+clearDisplay(true);
+check("clearDisplay resets display and unmapped colours", outbox.length === 3 &&
+    outbox[0][0] === 7 && outbox[0][1] === "activetextcolor" && outbox[0][2] === "LCD Text / Icon" &&
+    outbox[1][0] === 7 && outbox[1][1] === "activebgcolor" &&
+    outbox[1][2] === 0 && outbox[1][3] === 0 && outbox[1][4] === 0 && outbox[1][5] === 0 &&
+    outbox[2][0] === 4 && outbox[2][1] === "Map", true);
+outbox = [];
 
 print("Passed " + passed + ", failed " + failed);
 if (failed > 0) throw new Error(failed + " display label test(s) failed");
