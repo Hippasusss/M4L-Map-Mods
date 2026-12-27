@@ -45,6 +45,16 @@ check("saved track name", decoded["1"].trackName, "Audio");
 
 outbox = [];
 mapquery("1");
+check("query is suppressed before hub enable", outbox.length, 0);
+
+outbox = [];
+mapenable();
+check("enable requests pattr replay", outbox.some(function (m) {
+    return m[0] === 0 && m[1] === "bang";
+}), true);
+
+outbox = [];
+mapquery("1");
 check("query returns record", outbox[0][0] === 1 && outbox[0][1] === "state" && outbox[0][2] === "1" &&
     outbox[0][3] !== "-", true);
 
@@ -75,6 +85,85 @@ outbox = [];
 maparm("2");
 check("arm request broadcasts slotarm", outbox.length === 1 &&
     outbox[0][0] === 1 && outbox[0][1] === "slotarm" && outbox[0][2] === "2", true);
+
+// Startup gate: a parameter-enabled pattr emits saved state during patcher
+// load, before live.thisdevice and before the Live API is initialized. The
+// hub must cache that state, suppress queries, and replay it only after the
+// root's delay 250 bang enables the hub.
+slots = {};
+enabled = false;
+stateLoaded = false;
+stateKey = "";
+lastBroadcastKey = null;
+var startupRaw = "MAPMODS1:" + encodeURIComponent(JSON.stringify({ "4": rec }));
+outbox = [];
+loadState(startupRaw);
+check("early load caches state without broadcasting", outbox.length, 0);
+outbox = [];
+mapquery("4");
+check("early mapquery emits nothing", outbox.length, 0);
+outbox = [];
+mapenable();
+check("enable broadcasts all eight slots once", outbox.filter(function (m) {
+    return m[0] === 1 && m[1] === "state";
+}).length, 8);
+check("enable restores cached slot 4", outbox.filter(function (m) {
+    return m[0] === 1 && m[2] === "4";
+})[0][3] !== "-", true);
+check("enable asks pattr for a fallback replay", outbox.some(function (m) {
+    return m[0] === 0 && m[1] === "bang";
+}), true);
+
+// The pattr replay caused by the fallback bang is identical state and must
+// not cause a second SlotStore restore burst.
+outbox = [];
+loadState(startupRaw);
+check("duplicate pattr replay does not rebroadcast", outbox.length, 0);
+
+// A genuinely late Live parameter restore after enable still broadcasts.
+outbox = [];
+loadState("MAPMODS1:" + encodeURIComponent(JSON.stringify({ "5": rec })));
+check("late state change after enable broadcasts", outbox.filter(function (m) {
+    return m[0] === 1 && m[1] === "state";
+}).length, 8);
+check("late state change updates slot 5", outbox.filter(function (m) {
+    return m[0] === 1 && m[2] === "5";
+})[0][3] !== "-", true);
+
+// The root delay sends a raw bang into the hub. It enables the hub and asks
+// pattr to replay; state arriving from that replay is then broadcast.
+enabled = false;
+stateLoaded = false;
+stateKey = "";
+lastBroadcastKey = null;
+slots = {};
+outbox = [];
+bang();
+check("bang enables hub without state", outbox.filter(function (m) {
+    return m[0] === 1 && m[1] === "state";
+}).length, 0);
+check("bang requests pattr replay", outbox.some(function (m) {
+    return m[0] === 0 && m[1] === "bang";
+}), true);
+outbox = [];
+loadState(startupRaw);
+check("pattr replay after bang broadcasts state", outbox.filter(function (m) {
+    return m[0] === 1 && m[1] === "state";
+}).length, 8);
+
+// Disabled state can still be saved by local edits; enable replays it.
+enabled = false;
+stateLoaded = false;
+stateKey = "";
+lastBroadcastKey = null;
+slots = {};
+outbox = [];
+mapset("2", encodeURIComponent(JSON.stringify(rec)));
+outbox = [];
+mapenable();
+check("enable broadcasts local state saved before enable", outbox.filter(function (m) {
+    return m[0] === 1 && m[1] === "state" && m[2] === "2" && m[3] !== "-";
+}).length, 1);
 
 print("Passed " + passed + ", failed " + failed);
 if (failed > 0) throw new Error(failed + " hub test(s) failed");

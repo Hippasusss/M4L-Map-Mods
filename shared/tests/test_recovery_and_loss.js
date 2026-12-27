@@ -326,6 +326,14 @@ check("restore reasserts remote", findOut(5, function (m) {
     return m[1] === "id" && m[2] === 501;
 }), true);
 check("restore schedules deferred validation", retryOn === true && restorePendingId === 501, true);
+var remoteIdx = -1;
+var targetIdx = -1;
+for (var ri = 0; ri < outbox.length; ri++) {
+    var rm = outbox[ri];
+    if (rm[0] === 5 && rm[1] === "id" && rm[2] === 501 && remoteIdx < 0) remoteIdx = ri;
+    if (rm[0] === 0 && rm[1] === "id" && rm[2] === 501 && targetIdx < 0) targetIdx = ri;
+}
+check("restore binds remote before Range target", remoteIdx >= 0 && targetIdx > remoteIdx, true);
 
 outbox = [];
 liveApiCalls = 0;

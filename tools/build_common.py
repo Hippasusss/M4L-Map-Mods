@@ -542,38 +542,31 @@ MAP8_SUBPATCHER_COLUMN_X = [
 ]
 
 
-def collapse_ui_root_layout(origin_x):
-    """Human-readable two-column root layout for the collapse controls."""
+def collapse_ui_root_layout(origin_x=None):
+    """Shared edit-mode top-panel layout for the collapse controls.
+
+    Both devices use the same canonical helper-cluster positions in the
+    non-presentation patcher. origin_x is accepted for compatibility with
+    older callers and ignored.
+    """
     return {
-        "subpatcher": [origin_x, -111.0, 130.0, 20.0],
-        "live_this": [origin_x, -61.0, 77.0, 20.0],
-        "thispatcher": [origin_x + 111.0, -61.0, 90.0, 20.0],
-        "pattr_details": [origin_x, -3.0, 309.0, 20.0],
-        "route_details": [origin_x, 30.0, 90.0, 20.0],
-        "details_toggle": [origin_x, 59.0, 44.0, 15.0],
-        "set_details": [origin_x + 81.0, 101.0, 90.0, 20.0],
-        "pattr_map": [origin_x + 339.0, -3.0, 341.0, 20.0],
-        "route_map": [origin_x + 339.0, 23.0, 90.0, 20.0],
-        "map_toggle": [origin_x + 339.0, 51.0, 44.0, 15.0],
-        "set_map": [origin_x + 381.0, 85.0, 45.0, 20.0],
+        "subpatcher": [847.863230553627, -108.0, 130.0, 20.0],
+        "live_this": [847.863230553627, -71.0, 79.0, 20.0],
+        "thispatcher": [958.863230553627, -71.0, 90.0, 20.0],
+        "pattr_details": [847.863230553627, -33.0, 309.0, 20.0],
+        "route_details": [847.863230553627, 9.0, 90.0, 20.0],
+        "details_toggle": [847.863230553627, 54.0, 44.0, 15.0],
+        "set_details": [910.863230553627, 54.0, 90.0, 20.0],
+        "pattr_map": [1190.863230553627, -33.0, 341.0, 20.0],
+        "route_map": [1190.863230553627, 9.0, 90.0, 20.0],
+        "map_toggle": [1190.863230553627, 56.0, 44.0, 15.0],
+        "set_map": [1252.863230553627, 54.0, 45.0, 20.0],
     }
 
 
 def multimap_collapse_ui_root_layout():
-    """User-adjusted MultiMap helper block layout in the main patcher."""
-    return {
-        "subpatcher": [934.0, -111.0, 130.0, 20.0],
-        "live_this": [934.0, -71.0, 79.0, 20.0],
-        "thispatcher": [1040.0, -71.0, 90.0, 20.0],
-        "pattr_map": [934.0, -29.0, 341.0, 20.0],
-        "route_map": [934.0, -3.0, 90.0, 20.0],
-        "map_toggle": [934.0, 25.0, 44.0, 15.0],
-        "set_map": [976.0, 59.0, 45.0, 20.0],
-        "pattr_details": [1302.0, -29.0, 309.0, 20.0],
-        "route_details": [1302.0, 4.0, 90.0, 20.0],
-        "details_toggle": [1302.0, 33.0, 44.0, 15.0],
-        "set_details": [1383.0, 75.0, 90.0, 20.0],
-    }
+    """Canonical MultiMapMod top-panel layout shared with Map8Mod."""
+    return collapse_ui_root_layout()
 
 
 def _collapse_message_height(text):

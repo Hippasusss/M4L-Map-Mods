@@ -9,6 +9,10 @@ outlets = 2;
 
 var PREFIX = "MAPMODS1:";
 var slots = {};
+var enabled = false;
+var stateLoaded = false;
+var stateKey = "";
+var lastBroadcastKey = null;
 
 function list() {
     // Messages arriving as lists (for example through [prepend]/[deferlow])
@@ -16,7 +20,40 @@ function list() {
     anything.apply(this, arrayfromargs(arguments));
 }
 
-function mapquery(slot) { sendSlot(String(slot)); }
+function updateStateKey() {
+    try {
+        stateKey = PREFIX + encodeURIComponent(JSON.stringify(slots));
+    } catch (e) {
+        stateKey = "";
+    }
+    stateLoaded = true;
+}
+
+function flushState() {
+    if (!stateLoaded) return;
+    if (lastBroadcastKey === stateKey) return;
+    broadcastAll();
+    lastBroadcastKey = stateKey;
+}
+
+// The root patcher bangs the hub from live.thisdevice -> delay 250.
+// Before that point the Live API may not be initialized yet, so restored
+// registry state must be cached without announcing it to SlotStore. Once
+// enabled, replay the latest state once; then ask pattr for its state as a
+// fallback if the early restore did not output (duplicates are suppressed).
+function enableHub() {
+    enabled = true;
+    flushState();
+    outlet(0, "bang");
+}
+
+function bang() { enableHub(); }
+function mapenable() { enableHub(); }
+
+function mapquery(slot) {
+    if (!enabled) return;
+    sendSlot(String(slot));
+}
 function mapset(slot, enc) { setSlot(String(slot), String(enc)); }
 function mapclear(slot) { clearSlot(String(slot)); }
 function maparm(slot) { broadcastArm(String(slot)); }
@@ -40,7 +77,7 @@ function anything() {
     } else if (cmd === "mapclear" && a.length >= 1) {
         clearSlot(String(a[0]));
     } else if (cmd === "mapquery" && a.length >= 1) {
-        sendSlot(String(a[0]));
+        mapquery(String(a[0]));
     } else if (cmd === "maparm" && a.length >= 1) {
         broadcastArm(String(a[0]));
     } else if (cmd === "queryall") {
@@ -56,7 +93,9 @@ function loadState(raw) {
         var data = JSON.parse(decodeURIComponent(s.substring(PREFIX.length)));
         if (data && typeof data === "object") {
             slots = data;
-            broadcastAll();
+            stateLoaded = true;
+            stateKey = s;
+            if (enabled) flushState();
         }
     } catch (e) {
         post("MapMod hub: could not parse stored mapping state: " + e + "\n");
@@ -101,6 +140,7 @@ function setSlot(slot, enc) {
         var rec = JSON.parse(decodeURIComponent(enc));
         if (!rec || typeof rec !== "object") return;
         slots[slot] = rec;
+        updateStateKey();
         save();
     } catch (e) {
         post("MapMod hub: bad slot record for slot " + slot + ": " + e + "\n");
@@ -110,6 +150,7 @@ function setSlot(slot, enc) {
 function clearSlot(slot) {
     if (slots[slot]) {
         delete slots[slot];
+        updateStateKey();
         save();
     }
 }

@@ -627,8 +627,10 @@ function restoreStoredMapping(rec) {
     applyDisplay(record, true);
     startRetry(1, 400 + Math.min(Math.max(slotIndex, 1), 8) * 20);
     restorePendingId = id;
-    setTargetId(id);
+    // Bind live.remote~ before emitting the target id to Range~ so the
+    // range-ready pulse cannot arrive before the remote has a target.
     reassertRemote(id);
+    setTargetId(id);
 }
 
 function migrateLegacy(n) {

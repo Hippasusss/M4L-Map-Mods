@@ -130,6 +130,9 @@ ROOT_DELETE_IDS = set(
     + LEGACY_DELAY_IDS + LEGACY_REFRESH_ROOT + PLOOKS_ROOT_IDS
     + ["obj-6", "obj-66"]
 )
+# Legacy boxes with these ids are deleted first, then rebuilt as the
+# intentional wireless input-feedback pair (s/r inputfeedback).
+INPUT_FEEDBACK_IDS = {"obj-9", "obj-14"}
 
 NUMBOX_THEME_EXPRESSIONS = {
     "activeslidercolor": "themecolor.live_control_fg",
@@ -315,6 +318,7 @@ def apply_user_layout(rp):
         pl = ln["patchline"]
         pl.pop("midpoints", None)
         pl.pop("order", None)
+        pl.pop("color", None)
     routing = layout.get("line_routing", {})
     if routing:
         lines_by_key = {}
@@ -334,6 +338,8 @@ def apply_user_layout(rp):
                 pl["midpoints"] = copy.deepcopy(attrs["midpoints"])
             if "order" in attrs:
                 pl["order"] = attrs["order"]
+            if "color" in attrs:
+                pl["color"] = copy.deepcopy(attrs["color"])
 
 
 def add_group_panels(rp, alloc, allocated):
@@ -492,6 +498,10 @@ def finalize_user_layout(rp):
             assert pl.get("order") == attrs["order"], (key, "order")
         else:
             assert "order" not in pl, (key, "stale order")
+        if "color" in attrs:
+            assert pl.get("color") == attrs["color"], (key, "color")
+        else:
+            assert "color" not in pl, (key, "stale color")
 
     remaining = {h["box"]["id"] for h in rp["boxes"]}
     for l in rp["lines"]:
@@ -641,7 +651,11 @@ def main() -> int:
             line(hub_id, 0, pr_id, 0),
             line(hub_id, 1, s_reply_id, 0),
             line("obj-27", 0, d250_id, 0),
-            line(d250_id, 0, pr_id, 0),
+            # After live.thisdevice + 250 ms, enable the hub and let it
+            # replay cached state. Do not feed the delay bang back through
+            # pattr here: the hub owns the pre-init gate so SlotStore never
+            # calls the Live API before Live is initialized.
+            line(d250_id, 0, hub_id, 0),
             # Event-driven track-list observation (no polling): live.path sends
             # the Song id to both observers (deferred out of the notification
             # context); any tracks/return_tracks change is reduced to a bang
@@ -687,9 +701,20 @@ def main() -> int:
         lm = newobj(lm_id, f"loadmess setindex {n}", [940.0, 520.0 + n * 26.0, 120.0, 20.0])
         rp["boxes"].append(lm)
         rp["lines"].append(line(lm_id, 0, bid, 1))
-        # Range~ range-ready pulse bangs the shared Input dial so its restored
-        # value is re-emitted through the slot curves after range data loads.
-        rp["lines"].append(line(bid, 0, "obj-4", 0))
+    # Range~ range-ready pulses travel over the wireless inputfeedback pair
+    # to the shared Input dial (restored from the user's Max layout below).
+    feedback_r = newobj(
+        "obj-14", "r inputfeedback",
+        [30.6239060435295, -33.0, 83.0, 20.0], 0, 1, [""],
+    )
+    feedback_s = newobj(
+        "obj-9", "s inputfeedback",
+        [31.62390604352951, 505.0, 85.0, 20.0], 1, 0, [],
+    )
+    rp["boxes"].extend([feedback_r, feedback_s])
+    rp["lines"].append(line("obj-14", 0, "obj-4", 0))
+    for bid, _ in MAP_INSTANCES:
+        rp["lines"].append(line(bid, 0, "obj-9", 0))
 
     # apply presentation + new patching layout, then add group panels
     apply_user_layout(rp)
@@ -765,7 +790,7 @@ def main() -> int:
         ((hub_id, 0), (pr_id, 0)),
         ((hub_id, 1), (s_reply_id, 0)),
         (("obj-27", 0), (d250_id, 0)),
-        ((d250_id, 0), (pr_id, 0)),
+        ((d250_id, 0), (hub_id, 0)),
         ((lp_tracks_id, 1), (d_path_id, 0)),
         ((d_path_id, 0), (obs_tracks_id, 1)),
         ((d_path_id, 0), (obs_return_id, 1)),
@@ -894,7 +919,7 @@ def main() -> int:
     rmp = re_mb["patcher"]
     verify_shared_mapbutton_patcher(rmp, MAPBUTTON_FALLBACK)
     layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
-    deleted_ids = set(ROOT_DELETE_IDS)
+    deleted_ids = set(ROOT_DELETE_IDS) - INPUT_FEEDBACK_IDS
     assert "bgcolor" not in rrp
     assert_color(rmp["bgcolor"], BLACK)
     assert all(h["box"]["id"] not in deleted_ids for h in rrp["boxes"])
@@ -932,8 +957,9 @@ def main() -> int:
             if box.get("maxclass") == "comment":
                 assert_color(box.get("textcolor"), WHITE_60)
 
-    assert all(h["box"]["id"] != "obj-14" for h in rrp["boxes"])
     assert all(h["box"]["id"] != "obj-69" for h in rrp["boxes"])
+    assert top_box(rrp, "obj-14")["text"] == "r inputfeedback"
+    assert top_box(rrp, "obj-9")["text"] == "s inputfeedback"
 
     re_curves = [
         h["box"] for h in rrp["boxes"] if h["box"].get("maxclass") == "live.numbox"
@@ -971,7 +997,8 @@ def main() -> int:
     group_member_ids = {
         bid for mapping in GROUP_MEMBER_MAPS.values() for bid in mapping.values()
     }
-    header_ids = set(layout["patching_rects"]) - group_member_ids - {"obj-7"}
+    # obj-9 (s inputfeedback) sits below the map panels by design.
+    header_ids = set(layout["patching_rects"]) - group_member_ids - {"obj-7", "obj-9"}
     panel_rects = [
         tuple(layout["group_panel_rects"][str(slot)]) for slot in range(1, 9)
     ]
@@ -1020,7 +1047,7 @@ def main() -> int:
         for h in rrp["boxes"]
         if h["box"]["id"] not in panel_id_set and h["box"]["id"] != "obj-7"
     ]
-    assert len(visible_root) == 60, len(visible_root)
+    assert len(visible_root) == 62, len(visible_root)
     for i in range(len(visible_root)):
         for j in range(i + 1, len(visible_root)):
             assert not rects_overlap(visible_root[i][1], visible_root[j][1]), (
@@ -1126,11 +1153,15 @@ def main() -> int:
         for _, z in iter_boxes(rmp)
     )
     re_root_cords = cord_set(rrp["lines"])
+    assert (("obj-14", 0), ("obj-4", 0)) in re_root_cords
+    assert top_box(rrp, "obj-9").get("color") == layout["box_attrs"]["obj-9"]["color"]
+    assert top_box(rrp, "obj-14").get("color") == layout["box_attrs"]["obj-14"]["color"]
     for bid, _ in MAP_INSTANCES:
         bp = re_root_boxes[bid]
         assert bp["numinlets"] == 2 and bp["numoutlets"] == 1, bid
         assert bp.get("outlettype") == [""], bid
-        assert ((bid, 0), ("obj-4", 0)) in re_root_cords, bid
+        assert ((bid, 0), ("obj-9", 0)) in re_root_cords, bid
+        assert ((bid, 0), ("obj-4", 0)) not in re_root_cords, bid
         assert sorted(
             l["patchline"]["source"][1] for l in rrp["lines"]
             if l["patchline"]["source"][0] == bid
@@ -1143,7 +1174,8 @@ def main() -> int:
     ), [b["id"] for b in live_this]
     root_cords_final = cord_set(rrp["lines"])
     assert (("obj-27", 0), (d250_id, 0)) in root_cords_final
-    assert ((d250_id, 0), (pr_id, 0)) in root_cords_final
+    assert ((d250_id, 0), (hub_id, 0)) in root_cords_final
+    assert ((d250_id, 0), (pr_id, 0)) not in root_cords_final
 
     # No legacy slate-blue/cyan palette values remain in either patcher.
     banned_colours = [
