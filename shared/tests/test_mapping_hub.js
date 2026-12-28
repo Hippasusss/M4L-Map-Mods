@@ -130,6 +130,24 @@ check("late state change updates slot 5", outbox.filter(function (m) {
     return m[0] === 1 && m[2] === "5";
 })[0][3] !== "-", true);
 
+// With pattr @thru 1, a local save is echoed back through the prepend path.
+// The hub already updated local state, so that echo must not trigger a
+// redundant all-slot restore burst.
+outbox = [];
+mapset("6", encodeURIComponent(JSON.stringify(rec)));
+var echo = outbox.filter(function (m) {
+    return m[0] === 0 && String(m[1]).indexOf("MAPMODS1:") === 0;
+}).pop()[1];
+check("local edit saves full state", String(echo).indexOf("%226%22") >= 0, true);
+outbox = [];
+loadState(echo);
+check("local pattr echo does not rebroadcast", outbox.filter(function (m) {
+    return m[0] === 1 && m[1] === "state";
+}).length, 0);
+outbox = [];
+mapquery("6");
+check("local edit still visible to query", outbox[0][3] !== "-", true);
+
 // The root delay sends a raw bang into the hub. It enables the hub and asks
 // pattr to replay; state arriving from that replay is then broadcast.
 enabled = false;

@@ -141,6 +141,9 @@ function setSlot(slot, enc) {
         if (!rec || typeof rec !== "object") return;
         slots[slot] = rec;
         updateStateKey();
+        // Local edits are already reflected in SlotStore; suppress the
+        // pattr change echo so it does not trigger an all-slot restore burst.
+        if (enabled) lastBroadcastKey = stateKey;
         save();
     } catch (e) {
         post("MapMod hub: bad slot record for slot " + slot + ": " + e + "\n");
@@ -151,6 +154,7 @@ function clearSlot(slot) {
     if (slots[slot]) {
         delete slots[slot];
         updateStateKey();
+        if (enabled) lastBroadcastKey = stateKey;
         save();
     }
 }

@@ -631,7 +631,7 @@ def main() -> int:
             },
             "saved_object_attributes": {"parameter_enable": 1},
             "style": "",
-            "text": "pattr mapmods_maps @invisible 1 @thru 2 @autorestore 0",
+            "text": "pattr mapmods_maps @invisible 1 @thru 1 @autorestore 0",
             "varname": "mapmods_maps",
         }
     }
@@ -661,11 +661,12 @@ def main() -> int:
         line(hub_id, 0, pr_id, 0),
         line(hub_id, 1, s_reply_id, 0),
         line("obj-40", 0, d250_id, 0),
-        # After live.thisdevice + 250 ms, enable the hub and let it replay
-        # cached state. Do not feed the delay bang back through pattr here:
-        # the hub owns the pre-init gate so SlotStore never calls the Live API
-        # before Live is initialized.
+        # After live.thisdevice + 250 ms, enable the hub (replaying cached
+        # state) and bang pattr through a native Max cord so the registry is
+        # requested even if pattr did not emit during patcher load. Either
+        # order is safe: the hub caches while disabled and dedupes replay.
         line(d250_id, 0, hub_id, 0),
+        line(d250_id, 0, pr_id, 0),
         line(lp_tracks_id, 1, d_path_id, 0),
         line(d_path_id, 0, obs_tracks_id, 1),
         line(d_path_id, 0, obs_return_id, 1),
@@ -723,6 +724,7 @@ def main() -> int:
         ((hub_id, 1), (s_reply_id, 0)),
         (("obj-40", 0), (d250_id, 0)),
         ((d250_id, 0), (hub_id, 0)),
+        ((d250_id, 0), (pr_id, 0)),
         ((lp_tracks_id, 1), (d_path_id, 0)),
         ((d_path_id, 0), (obs_tracks_id, 1)),
         ((d_path_id, 0), (obs_return_id, 1)),
@@ -1100,7 +1102,8 @@ def main() -> int:
     assert "obj-41" not in rrp_boxes
     assert (("obj-40", 0), (d250_id, 0)) in root_cords_final
     assert ((d250_id, 0), (hub_id, 0)) in root_cords_final
-    assert ((d250_id, 0), (pr_id, 0)) not in root_cords_final
+    assert ((d250_id, 0), (pr_id, 0)) in root_cords_final
+    assert "@thru 1 @autorestore 0" in pr_box["text"]
 
     # all nested patch canvases black, comments readable
     nested_root = [b["patcher"] for _, b in iter_boxes(rrp) if "patcher" in b]
