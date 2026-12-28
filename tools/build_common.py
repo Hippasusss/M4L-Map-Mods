@@ -157,6 +157,50 @@ def newmsg(bid, text, rect, numinlets=2):
     }
 
 
+def legacy_pattr_box(bid, name, restore_prefix, rect):
+    """Hidden Blob parameter used to read pre-v1.0 mmmod_maps/m8mod_maps state."""
+    return {
+        "box": {
+            "fontname": "Arial Bold",
+            "fontsize": 10.0,
+            "id": bid,
+            "maxclass": "newobj",
+            "numinlets": 1,
+            "numoutlets": 3,
+            "outlettype": ["", "", ""],
+            "patching_rect": list(rect),
+            "restore": [restore_prefix + "%7B%7D"],
+            "saved_attribute_attributes": {
+                "valueof": {
+                    "parameter_mmin": 0.0,
+                    "parameter_type": 3,
+                    "parameter_initial_enable": 0,
+                    "parameter_shortname": name,
+                    "parameter_invisible": 1,
+                    "parameter_modmax": 127.0,
+                    "parameter_annotation_name": "",
+                    "parameter_longname": name,
+                    "parameter_modmin": 0.0,
+                    "parameter_linknames": 0,
+                    "parameter_modmode": 0,
+                    "parameter_info": "",
+                    "parameter_order": 0,
+                    "parameter_units": "",
+                    "parameter_speedlim": 0.0,
+                    "parameter_steps": 0,
+                    "parameter_exponent": 1.0,
+                    "parameter_unitstyle": 10,
+                    "parameter_mmax": 127.0,
+                }
+            },
+            "saved_object_attributes": {"parameter_enable": 1},
+            "style": "",
+            "text": f"pattr {name} @invisible 1 @thru 1 @autorestore 0",
+            "varname": name,
+        }
+    }
+
+
 def inlet_box(bid, rect):
     return {
         "box": {

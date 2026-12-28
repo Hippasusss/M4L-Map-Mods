@@ -8,11 +8,14 @@ outlets = 2;
 // and broadcasts per-slot records back through "s ---mapmods_hub_reply".
 
 var PREFIX = "MAPMODS1:";
+var ACCEPTED_PREFIXES = ["MAPMODS1:", "MMMOD1:", "M8MOD1:"];
 var slots = {};
 var enabled = false;
 var stateLoaded = false;
 var stateKey = "";
 var lastBroadcastKey = null;
+var currentStateLoaded = false;
+var legacyStateActive = false;
 
 function list() {
     // Messages arriving as lists (for example through [prepend]/[deferlow])
@@ -27,6 +30,73 @@ function updateStateKey() {
         stateKey = "";
     }
     stateLoaded = true;
+    currentStateLoaded = true;
+    legacyStateActive = false;
+}
+
+function stateHasEntries(data) {
+    if (!data || typeof data !== "object") return false;
+    for (var key in data) {
+        if (Object.prototype.hasOwnProperty.call(data, key)) return true;
+    }
+    return false;
+}
+
+function parseState(raw) {
+    if (raw === undefined || raw === null) return null;
+    var s = String(raw);
+    var body = null;
+    for (var i = 0; i < ACCEPTED_PREFIXES.length; i++) {
+        var prefix = ACCEPTED_PREFIXES[i];
+        if (s.indexOf(prefix) === 0) {
+            body = s.substring(prefix.length);
+            break;
+        }
+    }
+    if (body === null) return null;
+    try {
+        var data = JSON.parse(decodeURIComponent(body));
+        if (data && typeof data === "object") return data;
+    } catch (e) {
+        post("MapMod hub: could not parse stored mapping state: " + e + "\n");
+    }
+    return null;
+}
+
+function canonicalStateKey() {
+    try {
+        return PREFIX + encodeURIComponent(JSON.stringify(slots));
+    } catch (e) {
+        return "";
+    }
+}
+
+function commitState(data, source) {
+    var nonEmpty = stateHasEntries(data);
+    if (source === "current") {
+        if (!nonEmpty && legacyStateActive && !currentStateLoaded) {
+            // The new-format pattr starts with its empty default while a
+            // legacy mmmod_maps/m8mod_maps parameter still holds the registry.
+            return;
+        }
+        if (nonEmpty) {
+            currentStateLoaded = true;
+            legacyStateActive = false;
+        } else if (!legacyStateActive) {
+            currentStateLoaded = false;
+        }
+    } else {
+        if (currentStateLoaded) return;
+        if (!nonEmpty) {
+            if (stateLoaded) return;
+        } else {
+            legacyStateActive = true;
+        }
+    }
+    slots = data;
+    stateLoaded = true;
+    stateKey = canonicalStateKey();
+    if (enabled) flushState();
 }
 
 function flushState() {
@@ -43,6 +113,14 @@ function flushState() {
 // fallback if the early restore did not output (duplicates are suppressed).
 function enableHub() {
     enabled = true;
+    if (!stateLoaded) {
+        // No usable registry arrived during patch load. Broadcast an empty
+        // registry so SlotStores can recover legacy mappings from persisted
+        // observer targets instead of waiting forever for a state message.
+        slots = {};
+        stateLoaded = true;
+        stateKey = canonicalStateKey();
+    }
     flushState();
     outlet(0, "bang");
 }
@@ -72,6 +150,8 @@ function anything() {
     }
     if (cmd === "map_state") {
         if (a.length >= 1) loadState(a[0]);
+    } else if (cmd === "map_legacy_state") {
+        if (a.length >= 1) loadLegacyState(a[0]);
     } else if (cmd === "mapset" && a.length >= 2) {
         setSlot(String(a[0]), String(a[1]));
     } else if (cmd === "mapclear" && a.length >= 1) {
@@ -86,20 +166,13 @@ function anything() {
 }
 
 function loadState(raw) {
-    if (raw === undefined || raw === null) return;
-    var s = String(raw);
-    if (s.indexOf(PREFIX) !== 0) return;
-    try {
-        var data = JSON.parse(decodeURIComponent(s.substring(PREFIX.length)));
-        if (data && typeof data === "object") {
-            slots = data;
-            stateLoaded = true;
-            stateKey = s;
-            if (enabled) flushState();
-        }
-    } catch (e) {
-        post("MapMod hub: could not parse stored mapping state: " + e + "\n");
-    }
+    var data = parseState(raw);
+    if (data) commitState(data, "current");
+}
+
+function loadLegacyState(raw) {
+    var data = parseState(raw);
+    if (data) commitState(data, "legacy");
 }
 
 function encodeSlot(slot) {

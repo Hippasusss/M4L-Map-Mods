@@ -52,6 +52,7 @@ from build_common import (
     iter_boxes,
     add_details_collapse_ui,
     collapse_ui_root_layout,
+    legacy_pattr_box,
 )
 from build_mapbutton import (
     load_shared_mapbutton_patcher,
@@ -812,6 +813,28 @@ def main() -> int:
         "Map Panel", "Map Panel", 0,
     ]
 
+    # Legacy pre-v1.0 registry parameter; keeps old m8mod_maps state readable
+    # and is written in parallel when the hub saves converted state.
+    legacy_pattr_id = root_alloc.take(); ids_allocated.append(legacy_pattr_id)
+    legacy_pre_id = root_alloc.take(); ids_allocated.append(legacy_pre_id)
+    legacy_pattr = legacy_pattr_box(
+        legacy_pattr_id, "m8mod_maps", "M8MOD1:",
+        [462.0, 92.0, 289.0, 20.0],
+    )
+    legacy_pre = newobj(
+        legacy_pre_id, "prepend map_legacy_state",
+        [462.0, 118.0, 160.0, 20.0],
+    )
+    rp["boxes"].extend([legacy_pattr, legacy_pre])
+    rp["lines"].extend([
+        line(legacy_pattr_id, 0, legacy_pre_id, 0),
+        line(legacy_pre_id, 0, hub_id, 0),
+        line(d250_id, 0, legacy_pattr_id, 0),
+        line(hub_id, 0, legacy_pattr_id, 0),
+    ])
+    expected_parameters[legacy_pattr_id] = ["m8mod_maps", "m8mod_maps", 0]
+    rp["parameters"][legacy_pattr_id] = ["m8mod_maps", "m8mod_maps", 0]
+
     # =====================================================================
     # MAPBUTTON: shared canonical patcher
     # =====================================================================
@@ -1053,7 +1076,7 @@ def main() -> int:
         assert abs((rect[1] + rect[3] / 2.0) - (map_rect[1] + map_rect[3] / 2.0)) <= 1.0, (slot, rect, map_rect)
         assert rect[0] >= 0.0 and rect[1] >= 0.0
     assert rrp["parameters"] == expected_parameters
-    assert len(rrp["parameters"]) == 51
+    assert len(rrp["parameters"]) == 52
     for k in list(old_parameters):
         if k.split("::")[0] in DELETED_ROOT_IDS:
             assert k not in rrp["parameters"], k
@@ -1103,7 +1126,16 @@ def main() -> int:
     assert (("obj-40", 0), (d250_id, 0)) in root_cords_final
     assert ((d250_id, 0), (hub_id, 0)) in root_cords_final
     assert ((d250_id, 0), (pr_id, 0)) in root_cords_final
+    assert ((d250_id, 0), (legacy_pattr_id, 0)) in root_cords_final
+    assert ((legacy_pattr_id, 0), (legacy_pre_id, 0)) in root_cords_final
+    assert ((legacy_pre_id, 0), (hub_id, 0)) in root_cords_final
+    assert ((hub_id, 0), (legacy_pattr_id, 0)) in root_cords_final
     assert "@thru 1 @autorestore 0" in pr_box["text"]
+    legacy_pr_box = {h["box"]["id"]: h["box"] for h in rrp["boxes"]}[legacy_pattr_id]
+    assert legacy_pr_box["text"] == "pattr m8mod_maps @invisible 1 @thru 1 @autorestore 0"
+    assert legacy_pr_box["varname"] == "m8mod_maps"
+    assert legacy_pr_box["restore"] == ["M8MOD1:%7B%7D"]
+    assert legacy_pr_box["saved_object_attributes"]["parameter_enable"] == 1
 
     # all nested patch canvases black, comments readable
     nested_root = [b["patcher"] for _, b in iter_boxes(rrp) if "patcher" in b]

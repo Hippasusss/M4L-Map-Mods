@@ -22,6 +22,7 @@ Features:
 from __future__ import annotations
 
 import copy
+import copy
 import hashlib
 import json
 import os
@@ -53,6 +54,7 @@ from build_common import (
     iter_boxes,
     add_details_collapse_ui,
     multimap_collapse_ui_root_layout,
+    legacy_pattr_box,
 )
 from build_mapbutton import (
     load_shared_mapbutton_patcher,
@@ -456,7 +458,7 @@ def apply_theme_dynamic_root(rp):
     assert "bgcolor" not in rp
 
 
-def finalize_user_layout(rp):
+def finalize_user_layout(rp, expected_parameters=None):
     """Keep the user panel last (behind controls) and verify saved layout."""
     layout = json.loads(MAX_LAYOUT_PATH.read_text(encoding="utf-8"))
 
@@ -476,7 +478,9 @@ def finalize_user_layout(rp):
         assert rp.get(key) == value, key
     for key in layout.get("remove_root_attrs", []):
         assert key not in rp, key
-    assert rp["parameters"] == layout["parameters"]
+    if expected_parameters is None:
+        expected_parameters = layout["parameters"]
+    assert rp["parameters"] == expected_parameters
     assert rp["boxes"][-1]["box"]["id"] == "obj-7"
 
     routing = layout.get("line_routing", {})
@@ -720,6 +724,7 @@ def main() -> int:
 
     # apply presentation + new patching layout, then add group panels
     apply_user_layout(rp)
+    expected_parameters = copy.deepcopy(rp["parameters"])
     group_panel_ids = add_group_panels(rp, root_alloc, ids_allocated)
     # Clean scripting names for curve controls moved by the layout subpatcher;
     # their user-visible parameter names remain unchanged in parameter metadata.
@@ -783,6 +788,28 @@ def main() -> int:
         layout_mode="mirror",
     )
 
+    # Legacy pre-v1.0 registry parameter; keeps old mmmod_maps state readable
+    # and is written in parallel when the hub saves converted state.
+    legacy_pattr_id = root_alloc.take(); ids_allocated.append(legacy_pattr_id)
+    legacy_pre_id = root_alloc.take(); ids_allocated.append(legacy_pre_id)
+    legacy_pattr = legacy_pattr_box(
+        legacy_pattr_id, "mmmod_maps", "MMMOD1:",
+        [462.0, 92.0, 289.0, 20.0],
+    )
+    legacy_pre = newobj(
+        legacy_pre_id, "prepend map_legacy_state",
+        [462.0, 118.0, 160.0, 20.0],
+    )
+    rp["boxes"].extend([legacy_pattr, legacy_pre])
+    rp["lines"].extend([
+        line(legacy_pattr_id, 0, legacy_pre_id, 0),
+        line(legacy_pre_id, 0, hub_id, 0),
+        line(d250_id, 0, legacy_pattr_id, 0),
+        line(hub_id, 0, legacy_pattr_id, 0),
+    ])
+    expected_parameters[legacy_pattr_id] = ["mmmod_maps", "mmmod_maps", 0]
+    rp["parameters"][legacy_pattr_id] = ["mmmod_maps", "mmmod_maps", 0]
+
     # sanity on root expected wires
     root_cords = cord_set(rp["lines"])
     for required in [
@@ -794,6 +821,10 @@ def main() -> int:
         (("obj-27", 0), (d250_id, 0)),
         ((d250_id, 0), (hub_id, 0)),
         ((d250_id, 0), (pr_id, 0)),
+        ((d250_id, 0), (legacy_pattr_id, 0)),
+        ((legacy_pattr_id, 0), (legacy_pre_id, 0)),
+        ((legacy_pre_id, 0), (hub_id, 0)),
+        ((hub_id, 0), (legacy_pattr_id, 0)),
         ((lp_tracks_id, 1), (d_path_id, 0)),
         ((d_path_id, 0), (obs_tracks_id, 1)),
         ((d_path_id, 0), (obs_return_id, 1)),
@@ -816,7 +847,7 @@ def main() -> int:
     # =====================================================================
     recolour_root(rp)
     apply_theme_dynamic_root(rp)
-    finalize_user_layout(rp)
+    finalize_user_layout(rp, expected_parameters)
 
     # =====================================================================
     # SERIALIZE + REBUILD CONTAINER
@@ -993,7 +1024,7 @@ def main() -> int:
     assert re_panel["saved_attribute_attributes"]["bgfillcolor"]["expression"] == "themecolor.live_lcd_bg"
     for key in ("devicewidth", "openrect", "rect", "openrectmode", "openinpresentation"):
         assert rrp.get(key) == layout["root_attrs"][key], key
-    assert rrp["parameters"] == layout["parameters"]
+    assert rrp["parameters"] == expected_parameters
 
     # Edit-mode group panels and member positions (4x2 grid).
     assert len(group_panel_ids) == 8
@@ -1050,7 +1081,7 @@ def main() -> int:
         for h in rrp["boxes"]
         if h["box"]["id"] not in panel_id_set and h["box"]["id"] != "obj-7"
     ]
-    assert len(visible_root) == 62, len(visible_root)
+    assert len(visible_root) == 64, len(visible_root)
     for i in range(len(visible_root)):
         for j in range(i + 1, len(visible_root)):
             assert not rects_overlap(visible_root[i][1], visible_root[j][1]), (
@@ -1179,7 +1210,16 @@ def main() -> int:
     assert (("obj-27", 0), (d250_id, 0)) in root_cords_final
     assert ((d250_id, 0), (hub_id, 0)) in root_cords_final
     assert ((d250_id, 0), (pr_id, 0)) in root_cords_final
+    assert ((d250_id, 0), (legacy_pattr_id, 0)) in root_cords_final
+    assert ((legacy_pattr_id, 0), (legacy_pre_id, 0)) in root_cords_final
+    assert ((legacy_pre_id, 0), (hub_id, 0)) in root_cords_final
+    assert ((hub_id, 0), (legacy_pattr_id, 0)) in root_cords_final
     assert "@thru 1 @autorestore 0" in pr_box["text"]
+    legacy_pr_box = {h["box"]["id"]: h["box"] for h in rrp["boxes"]}[legacy_pattr_id]
+    assert legacy_pr_box["text"] == "pattr mmmod_maps @invisible 1 @thru 1 @autorestore 0"
+    assert legacy_pr_box["varname"] == "mmmod_maps"
+    assert legacy_pr_box["restore"] == ["MMMOD1:%7B%7D"]
+    assert legacy_pr_box["saved_object_attributes"]["parameter_enable"] == 1
 
     # No legacy slate-blue/cyan palette values remain in either patcher.
     banned_colours = [

@@ -95,6 +95,8 @@ enabled = false;
 stateLoaded = false;
 stateKey = "";
 lastBroadcastKey = null;
+currentStateLoaded = false;
+legacyStateActive = false;
 var startupRaw = "MAPMODS1:" + encodeURIComponent(JSON.stringify({ "4": rec }));
 outbox = [];
 loadState(startupRaw);
@@ -154,12 +156,14 @@ enabled = false;
 stateLoaded = false;
 stateKey = "";
 lastBroadcastKey = null;
+currentStateLoaded = false;
+legacyStateActive = false;
 slots = {};
 outbox = [];
 bang();
-check("bang enables hub without state", outbox.filter(function (m) {
-    return m[0] === 1 && m[1] === "state";
-}).length, 0);
+check("bang enables hub and broadcasts empty slots without state", outbox.filter(function (m) {
+    return m[0] === 1 && m[1] === "state" && m[3] === "-";
+}).length, 8);
 check("bang requests pattr replay", outbox.some(function (m) {
     return m[0] === 0 && m[1] === "bang";
 }), true);
@@ -174,6 +178,8 @@ enabled = false;
 stateLoaded = false;
 stateKey = "";
 lastBroadcastKey = null;
+currentStateLoaded = false;
+legacyStateActive = false;
 slots = {};
 outbox = [];
 mapset("2", encodeURIComponent(JSON.stringify(rec)));
@@ -182,6 +188,96 @@ mapenable();
 check("enable broadcasts local state saved before enable", outbox.filter(function (m) {
     return m[0] === 1 && m[1] === "state" && m[2] === "2" && m[3] !== "-";
 }).length, 1);
+
+// Legacy pre-v1.0 keys/prefixes: old saved state must restore when the new
+// mapmods_maps pattr is still its empty default, and must not be clobbered by
+// that empty default arriving in either order.
+var legacyRec = {
+    id: 501, path: "live_set tracks 0 devices 0 parameters 1", name: "Frequency",
+    trackId: 100, trackName: "Audio", rel: "devices 0 parameters 1",
+    devRel: "devices 0", deviceId: 500, deviceName: "Auto Filter", paramIndex: 1
+};
+var legacyRaw = "MMMOD1:" + encodeURIComponent(JSON.stringify({ "3": legacyRec }));
+var emptyCurrent = "MAPMODS1:" + encodeURIComponent("{}");
+enabled = false;
+stateLoaded = false;
+stateKey = "";
+lastBroadcastKey = null;
+currentStateLoaded = false;
+legacyStateActive = false;
+slots = {};
+outbox = [];
+loadState(emptyCurrent);
+check("empty current state caches as loaded", stateLoaded === true && outbox.length === 0, true);
+outbox = [];
+loadLegacyState(legacyRaw);
+check("legacy state overrides empty current", stateLoaded === true, true);
+outbox = [];
+mapenable();
+check("enable broadcasts legacy slot 3", outbox.filter(function (m) {
+    return m[0] === 1 && m[2] === "3" && m[3] !== "-";
+}).length, 1);
+check("enable broadcasts all slots for legacy", outbox.filter(function (m) {
+    return m[0] === 1 && m[1] === "state";
+}).length, 8);
+
+// Empty current-format default arriving after legacy state must not wipe it.
+enabled = false;
+stateLoaded = false;
+stateKey = "";
+lastBroadcastKey = null;
+currentStateLoaded = false;
+legacyStateActive = false;
+slots = {};
+outbox = [];
+loadLegacyState(legacyRaw);
+outbox = [];
+loadState(emptyCurrent);
+check("later empty current does not clobber legacy", stateLoaded === true, true);
+outbox = [];
+mapenable();
+check("legacy survives later empty current", outbox.filter(function (m) {
+    return m[0] === 1 && m[2] === "3" && m[3] !== "-";
+}).length, 1, true);
+
+// A non-empty current-format state is authoritative over legacy state.
+outbox = [];
+loadState("MAPMODS1:" + encodeURIComponent(JSON.stringify({ "5": rec })));
+check("non-empty current overrides legacy", outbox.filter(function (m) {
+    return m[0] === 1 && m[2] === "5" && m[3] !== "-";
+}).length, 1, true);
+outbox = [];
+loadLegacyState(legacyRaw);
+check("legacy ignored after current loaded", outbox.length, 0);
+
+// Map8 legacy prefix M8MOD1 is accepted too.
+enabled = false;
+stateLoaded = false;
+stateKey = "";
+lastBroadcastKey = null;
+currentStateLoaded = false;
+legacyStateActive = false;
+slots = {};
+outbox = [];
+loadLegacyState("M8MOD1:" + encodeURIComponent(JSON.stringify({ "2": rec })));
+mapenable();
+check("M8MOD1 legacy prefix restores slot 2", outbox.filter(function (m) {
+    return m[0] === 1 && m[2] === "2" && m[3] !== "-";
+}).length, 1, true);
+
+// Local edit saving converted state writes canonical MAPMODS1; its dual pattr
+// echoes (new + legacy) must not trigger redundant broadcasts.
+outbox = [];
+mapset("7", encodeURIComponent(JSON.stringify(rec)));
+var canonicalSave = outbox.filter(function (m) {
+    return m[0] === 0 && String(m[1]).indexOf("MAPMODS1:") === 0;
+}).pop()[1];
+outbox = [];
+loadState(canonicalSave);
+loadLegacyState(canonicalSave.replace("MAPMODS1:", "MMMOD1:"));
+check("dual pattr echoes do not rebroadcast", outbox.filter(function (m) {
+    return m[0] === 1 && m[1] === "state";
+}).length, 0);
 
 print("Passed " + passed + ", failed " + failed);
 if (failed > 0) throw new Error(failed + " hub test(s) failed");
